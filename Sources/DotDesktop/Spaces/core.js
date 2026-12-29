@@ -37,6 +37,9 @@ function validate(db) {
             id(t.id);
             if (t.rounds!=null && (!Array.isArray(t.rounds) || !t.rounds.every(r=>
                 typeof r.id==="string" && Number.isSafeInteger(r.at) && Array.isArray(r.files) &&
+                (r.commands==null || (Array.isArray(r.commands) && r.commands.every(c=>
+                    Number.isInteger(c.index) && typeof t.log?.[c.index]==="string" &&
+                    typeof c.status==="string" && (c.exit===null || Number.isInteger(c.exit))))) &&
                 r.files.every(f=>typeof f==="string") && (r.diff==null || typeof r.diff==="string"))))
                 throw Error("轮次变更无效");
             if ((t.draft != null && typeof t.draft!=="string") ||
@@ -53,10 +56,11 @@ function validate(db) {
 }
 
 // The inbox holds references only. One task can have several outstanding requests.
-function inbox(db) {
+function inbox(db,demo=false) {
     const rows = [];
     let active = 0;
     for (const owner of db.spaces) {
+        if (!!owner.demo!==demo) continue;
         for (const task of owner.tasks) {
             if (["active","pending"].includes(task.state)) { active++; continue; }
             if (task.state === "done" && task.handled === "accepted") continue;
@@ -193,7 +197,7 @@ class Run {
             if(!this.turn) return finish(t,"blocked",faults.protocol);
             this.expected=null;
             t.latestTurn=this.turn;
-            this.round={id:this.turn,at:Date.now(),files:[]};
+            this.round={id:this.turn,at:Date.now(),files:[],commands:[]};
             (t.rounds??=[]).push(this.round);
             for(const event of this.early.splice(0)) this.receive(event);
         }
@@ -269,6 +273,10 @@ class Run {
                     const text=patchText(item.changes);
                     if(text) this.round.files.push(text);
                 }
+            }
+            if (item.type==="commandExecution" && method==="item/completed" && typeof item.command==="string") {
+                this.round.commands.push({index:t.log.length,status:String(item.status || "unknown"),
+                    exit:Number.isInteger(item.exitCode)?item.exitCode:null});
             }
             if (item.type === "agentMessage" && method === "item/completed") {
                 this.stream.delete(item.id);

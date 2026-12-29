@@ -31,6 +31,7 @@ const states = {review:"等待审批",done:"待验收",blocked:"已阻塞",activ
 const symbols = {review:"◇",done:"◎",blocked:"ⓘ",active:"◷",pending:"◌",accepted:"✓",acknowledged:"○"};
 const folded = new Set();
 const compact = matchMedia("(max-width:1070px)");
+let demoQueue=false;
 let owner, visible = [], tab="tasks", lastCount, note, storageTimer;
 const stage = t => t.handled || t.state;
 const label = s => (s.demo?"示例 · ":"")+s.name;
@@ -38,9 +39,13 @@ const sorted = tasks => [...tasks].sort((a,b)=>(b.updated||0)-(a.updated||0));
 const rows = () => db.spaces.flatMap(s=>s.tasks.map(t=>({s,t}))).sort((a,b)=>(b.t.updated||0)-(a.t.updated||0));
 const time = ms => ms ? new Date(ms).toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}) : "时间未知";
 function reason(t) {
-    if (t.state==="review") return t.requests?.[0]?.text || t.log.at(-1);
-    if (t.log.at(-1)==="本轮已完成") return t.log.at(-2) || "本轮已完成";
-    return t.log.at(-1);
+    if (t.state==="review") return t.requests?.length?decision(t):t.log.at(-1);
+    const last=t.log.at(-1);
+    const summary=last==="本轮已完成"?t.log.at(-2):last;
+    if(isRaw(summary)) return t.state==="done"?"执行结束 · 请核对结果":"正在执行 · 展开原始记录查看";
+    if(summary?.startsWith("Codex · ")) return shortTitle(summary.slice(8).replaceAll("**","")) || "查看回复";
+    if(summary?.startsWith("你 · ")) return states[stage(t)];
+    return summary || last;
 }
 function draft(input,target) {
     if (!target) return;
@@ -73,6 +78,7 @@ function select(s,showInbox=false) {
 }
 function inspect(t,s=space) {
     if (t!==current) {
+        showPage("progress");
         $("#reply textarea").value=t.draft || "";
         $("#history").scrollTop=0;
     }
@@ -86,7 +92,8 @@ function openTask(t,s) {
     inspect(t,s);
     $(".row.selected")?.scrollIntoView({block:"nearest"});
 }
-function showInbox() {
+function showInbox(demo=false) {
+    demoQueue=demo;
     $("#scope").value=$("#status").value=$("#period").value="";
     select(space,true);
 }
@@ -98,7 +105,8 @@ function sidebar() {
 $("#side").onclick=sidebar;
 $("#veil").onclick=sidebar;
 $("#home").onclick=()=>select(space);
-$("#inbox").onclick=showInbox;
+$("#inbox").onclick=()=>showInbox();
+$("#examples").onclick=()=>showInbox(!demoQueue);
 $("#theme").onclick=()=>{
     document.documentElement.className=document.documentElement.className==="dark"?"light":"dark";
 };
@@ -138,13 +146,18 @@ function splitter(selector,field,css,side) {
 function renderNav(rowsPending) {
     if (lastCount!==rowsPending.length) {
         lastCount=rowsPending.length;
-        $("#count").textContent=$("#inbox b").textContent=lastCount;
+        $("#inbox b").textContent=lastCount;
         post("badge",String(lastCount));
     }
     $("#inbox").classList.toggle("selected",db.inbox);
     $("#home").classList.toggle("selected",!db.inbox);
     $("nav").replaceChildren();
-    for (const s of db.spaces) {
+    let examples=false;
+    for (const s of [...db.spaces].sort((a,b)=>Number(a.demo)-Number(b.demo))) {
+        if(s.demo && !examples) {
+            examples=true;
+            el($("nav"),"header","合成示例 · 仅本地");
+        }
         const b=button($("nav"),"",()=>select(s),space===s && !db.inbox?"selected":"");
         el(b,"b",Array.from(s.name)[0].toUpperCase());
         el(b,"span",label(s),"grow cut");
@@ -152,16 +165,16 @@ function renderNav(rowsPending) {
         if(n) el(b,"small",n).title="待处理";
     }
     $("#recent").replaceChildren();
-    for(const {t,s} of rows().filter(x=>x.s.parts.includes("sessions")).slice(0,5))
-        button($("#recent"),"◷  "+t.title,()=>openTask(t,s)).title=label(s)+" · "+t.title;
+    for(const {t,s} of rows().filter(x=>!x.s.demo && x.s.parts.includes("sessions")).slice(0,5))
+        button($("#recent"),"◷  "+displayTitle(t),()=>openTask(t,s)).title=label(s)+" · "+displayTitle(t);
 }
 function row(root,s,t) {
     const key=stage(t);
     const b=button(root,"",()=>inspect(t,s),"row "+(db.inbox?"entry ":"task ")+key+(current===t?" selected":""));
-    b.title=label(s)+" · "+t.title;
+    b.title=label(s)+" · "+displayTitle(t);
     el(b,"span",symbols[key],"symbol");
     const body=el(b,"span","","grow");
-    el(body,"b",t.title);
+    el(body,"b",displayTitle(t));
     const caption=el(body,"small","");
     if(db.inbox) {
         el(caption,"span",label(s),"origin");
@@ -196,11 +209,15 @@ function groups(root,pairs) {
     if(!visible.length) el(root,"p",pairs.length?"没有匹配的任务":db.inbox && !lastCount?"全部处理完了":"暂无符合条件的任务");
 }
 function renderInbox(pending,active) {
+    $("#examples").hidden=!db.spaces.some(s=>s.demo);
+    $("#examples").textContent=demoQueue?"返回工作队列":"示例队列";
+    $("#queue h1").textContent=demoQueue?"合成示例":"AI Inbox";
+    $("#count").textContent=pending.length;
     $("#running").textContent=active+" 项后台任务";
     const scope=$("#scope"), previous=scope.value;
     scope.replaceChildren(new Option("全部空间",""));
-    for(const s of db.spaces) scope.add(new Option(label(s),s.id));
-    if(db.spaces.some(s=>s.id===previous)) scope.value=previous;
+    for(const s of db.spaces) if(!!s.demo===demoQueue) scope.add(new Option(label(s),s.id));
+    if(db.spaces.some(s=>s.id===previous && !!s.demo===demoQueue)) scope.value=previous;
     const status=$("#status").value, days=Number($("#period").value);
     const matches=pending.filter(({owner:s,task:t})=>
         (!scope.value || scope.value===s.id) && (!status || status===t.state) &&
@@ -244,15 +261,18 @@ function renderSpace() {
     const filter=$("#filter").value;
     groups(area,tasks.filter(t=>!filter || stage(t)===filter).map(t=>({s:space,t})));
 }
-function render() {
+function render(refreshDetail=true) {
     const {active,rows:pending}=inbox(db);
     renderNav(pending);
     $("#empty").hidden=!!space || db.inbox;
     $("#queue").hidden=!db.inbox;
     $("#workspace").hidden=$("#composer").hidden=!space || db.inbox;
-    if(db.inbox) renderInbox(pending,active);
+    if(db.inbox) {
+        const queue=demoQueue?inbox(db,true):{rows:pending,active};
+        renderInbox(queue.rows,queue.active);
+    }
     else if(space) renderSpace();
-    if(current) detail();
+    if(current && refreshDetail) detail();
 }
 $("#new").onclick=()=>$("#composer textarea").focus();
 function example() {
@@ -383,8 +403,8 @@ function results() {
     for(const s of db.spaces) if(s.name.toLowerCase().includes(q))
         button(root,"▦  "+label(s),()=>{$("#find").close();select(s)},"row");
     for(const {s,t} of rows()) {
-        if(![s.name,t.title,...t.log].some(value=>value.toLowerCase().includes(q))) continue;
-        button(root,label(s)+" · "+t.title,()=>{$("#find").close();openTask(t,s)},"row");
+        if(![s.name,displayTitle(t),...t.log].some(value=>value.toLowerCase().includes(q))) continue;
+        button(root,label(s)+" · "+displayTitle(t),()=>{$("#find").close();openTask(t,s)},"row");
     }
     if(!root.childElementCount) el(root,"p","没有匹配的任务");
 }
@@ -415,8 +435,8 @@ function checkTransfer() {
 $("#transfer select").onchange=$("#transfer textarea").oninput=checkTransfer;
 $("#confirm").onclick=()=>{
     const s=db.spaces.find(x=>x.id===$("#transfer select").value);
-    const prompt=$("#transfer textarea").value.trim();
-    if(!s || !prompt) return;
+    const prompt=$("#transfer textarea").value;
+    if(!s || !prompt.trim()) return;
     $("#transfer").close();
     select(s);
     start(s,null,prompt);
@@ -439,6 +459,7 @@ function liveProgress(run) {
     }
 }
 function renderChanges(t) {
+    if(!$("#files").hidden) changePage(t);
     const root=$("#changes");
     root.replaceChildren();
     if(owner.demo || !t.rounds?.length) return;
@@ -474,20 +495,13 @@ function detail() {
     $("#detail").hidden=false;
     $("#source").hidden=!db.inbox;
     $("#detail header strong").textContent=label(owner)+"  ›  任务详情";
-    $("#detail h2").textContent=t.title;
+    $("#detail h2").textContent=displayTitle(t);
     $("#state").replaceChildren();
     el($("#state"),"span",states[stage(t)],"status "+stage(t));
     $("#detail h3 small").textContent=owner.demo?"模拟记录":"本地记录";
-    const log=$("article");
-    log.replaceChildren();
-    t.log.forEach((line,i)=>{
-        const step=el(log,"div","","step");
-        el(step,"i",String(i+1));
-        if(t.times?.[i]) el(step,"time",time(t.times[i]));
-        const parts=line.match(/^(你|Codex|模拟|正在重试|已允许一次|已拒绝|未授权) · ([\s\S]*)$/);
-        el(step,"b",parts?.[1] || "执行记录");
-        el(step,"p",parts?.[2] || line);
-    });
+    timeline(t);
+    if(!$("#report").hidden) report(t);
+    $("#decision").textContent=decision(t);
     const actions=$("#actions");
     actions.replaceChildren();
     const run=runs.get(t.id);
@@ -504,7 +518,7 @@ function detail() {
             if(current!==t || t.state!=="review") return;
             if(owner.demo) finish(t,allow?"done":"blocked",allow?"模拟 · 测试通过":"模拟 · 已拒绝");
             else if(run && request===t.requests[0]) run.decide(request.id,allow);
-            update(t,true);
+            update(t);
         }
         button(actions,"拒绝",()=>decide(false));
         button(actions,"允许一次",event=>{
@@ -541,7 +555,7 @@ function update(t,advance=false) {
         post("stop","",runs.get(t.id).key);
         runs.delete(t.id);
     }
-    save();render();
+    save();render(current===t || db.inbox);
     if(db.inbox && advance && current===t && !visible.some(x=>x.t===t)) {
         if(visible.length) {
             const item=visible.find(x=>x.t===following?.t) || visible[0];
@@ -550,7 +564,7 @@ function update(t,advance=false) {
     }
 }
 function start(s,existing,prompt) {
-    const t=existing || {id:uid(),title:prompt.slice(0,64),log:[],times:[]};
+    const t=existing || {id:uid(),title:shortTitle(prompt),log:[],times:[]};
     if(runs.has(t.id)) return;
     s.tasks=[t,...s.tasks.filter(x=>x!==t)];
     delete t.handled;
@@ -578,10 +592,10 @@ function start(s,existing,prompt) {
 }
 function submit(e) {
     e.preventDefault();
-    const input=e.target.querySelector("textarea"), prompt=input.value.trim();
+    const input=e.target.querySelector("textarea"), prompt=input.value;
     const reply=e.target.id==="reply";
     const s=reply?owner:space, t=reply?current:null;
-    if(!s || !prompt || prompt==="请修改：" || (reply && (!t || t.state==="review" || runs.has(t.id)))) return;
+    if(!s || !prompt.trim() || prompt.trim()==="请修改：" || (reply && (!t || t.state==="review" || runs.has(t.id)))) return;
     input.value="";
     delete (t || s).draft;
     start(s,t,prompt);

@@ -48,6 +48,7 @@ async function check(browser) {
     await click(".task.done");
     assert.equal(await page.inputValue("#reply textarea"),"修改草稿");
     await click("#inbox");
+    await click("#examples");
     await hide("#workspace");
     await click("#next");
     await show("#detail");
