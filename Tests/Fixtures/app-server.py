@@ -16,11 +16,11 @@ assert receive() == dict(id=4, method="account/read", params=dict(refreshToken=F
 send(id=4, result=dict(account=None, requiresOpenaiAuth=False))
 req=receive()
 p=req["params"]
-assert p["cwd"] == os.getcwd()
+assert os.path.samefile(p["cwd"],os.getcwd())
 assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "on-request" and p["approvalsReviewer"] == "user"
 resume=req["method"] == "thread/resume"
 assert (resume and p["threadId"]=="fixture") or req["method"]=="thread/start"
-send(id=2, result=dict(cwd=os.getcwd(),thread=dict(id="fixture"),sandbox=dict(type="readOnly",networkAccess=False),
+send(id=2, result=dict(cwd=p["cwd"],thread=dict(id="fixture"),sandbox=dict(type="readOnly",networkAccess=False),
                        approvalPolicy="on-request",approvalsReviewer="user"))
 req=receive()
 assert req["method"]=="turn/start" and req["params"]["threadId"]=="fixture"
