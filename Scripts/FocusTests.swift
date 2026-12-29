@@ -37,7 +37,9 @@ final class Fixture: NSObject, WKNavigationDelegate {
     }
 }
 
-let app = NSApplication.shared
-let fixture = Fixture()
-DispatchQueue.main.asyncAfter(deadline: .now() + 30) { exit(1) }
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let fixture = Fixture()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { exit(1) }
+    withExtendedLifetime(fixture) { app.run() }
+}
