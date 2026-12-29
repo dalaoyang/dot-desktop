@@ -4,11 +4,12 @@ import WebKit
 extension Browser {
     enum AvatarResult {
         case offer, unchanged
+        case cached(String)
         case image(Data, String)
     }
 
     /// Both manual preview and opt-in follow use the same isolated script.
-    func readAvatar(authorized: Bool, known: String = "") async -> AvatarResult? {
+    func readAvatar(authorized: Bool, known: String = "", cached: Data? = nil) async -> AvatarResult? {
         guard let url = view.url, !loading, failure == nil else { return nil }
         let value = await view.avatarValue(
             "return await globalThis.dotDesktopFocus?.checkAvatar(follow, known)",
@@ -37,19 +38,30 @@ extension Browser {
         let configuration = WKSnapshotConfiguration()
         configuration.rect = region
         configuration.afterScreenUpdates = true
-        guard let snapshot = try? await view.takeSnapshot(configuration: configuration),
-              !Task.isCancelled, view.url == url, !loading, failure == nil,
-              await validSurface(id), snapshot.size == region.size,
-              let cg = snapshot.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let bitmap = NSBitmapImageRep(cgImage: cg)
-        // An unloaded background produces just the neutral backing.
-        guard stride(from: 0, to: bitmap.pixelsHigh, by: 3).contains(where: { y in
-            stride(from: 0, to: bitmap.pixelsWide, by: 3).contains { x in
-                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
-                return min(color.redComponent, color.greenComponent, color.blueComponent) < 0.9
-            }
-        }), let data = bitmap.representation(using: .png, properties: [:]) else { return nil }
-        return .image(data, result["version"] as? String ?? "")
+        guard let first = await snapshot(configuration, id: id, url: url),
+              let frame = AvatarFrame(first), frame.complete else { return nil }
+        // A document and its CSS can be stable while WebKit is progressively
+        // decoding the sprite. Never commit an incomplete or changing tile.
+        do { try await Task.sleep(for: .milliseconds(180)) } catch { return nil }
+        guard await validSurface(id), !Task.isCancelled,
+              let second = await snapshot(configuration, id: id, url: url),
+              let final = AvatarFrame(second), final.complete, frame.matches(final) else { return nil }
+        let version = result["version"] as? String ?? ""
+        if let cached, let saved = AvatarFrame(png: cached), saved.complete, final.matches(saved) {
+            return .cached(version)
+        }
+        guard let data = NSBitmapImageRep(cgImage: second).representation(using: .png, properties: [:])
+        else { return nil }
+        return .image(data, version)
+    }
+
+    private func snapshot(_ configuration: WKSnapshotConfiguration, id: String, url: URL) async -> CGImage? {
+        guard !Task.isCancelled, view.url == url, !loading, failure == nil,
+              let snapshot = try? await view.takeSnapshot(configuration: configuration),
+              snapshot.size == configuration.rect.size,
+              await validSurface(id), !Task.isCancelled, view.url == url, !loading, failure == nil
+        else { return nil }
+        return snapshot.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
     private func validSurface(_ id: String) async -> Bool {

@@ -158,10 +158,12 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 guard let self, self.canCheckAvatar(url) else { return }
                 if self.page.cover.visible { continue }
                 let follow = self.icons.follows
-                let value = await self.page.readAvatar(authorized: follow, known: self.avatarVersion)
+                let value = await self.page.readAvatar(authorized: follow, known: self.avatarVersion,
+                                                       cached: self.icons.data)
                 guard !Task.isCancelled, self.canCheckAvatar(url), follow == self.icons.follows else { return }
                 guard let value else { continue }
                 if case .offer = value { self.offerAvatarFollow(); return }
+                if case let .cached(version) = value { self.avatarVersion = version; return }
                 guard follow, case let .image(data, version) = value else { return }
                 if data != self.icons.data {
                     guard let image = NSImage(data: data), image.isValid,
