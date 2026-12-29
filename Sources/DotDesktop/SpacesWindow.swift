@@ -1,0 +1,157 @@
+import AppKit
+import WebKit
+
+@MainActor
+final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    private let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1130, height: 740),
+                                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                 backing: .buffered, defer: false)
+    private let page: WKWebView
+    private let index: URL?
+    private let store = URL.applicationSupportDirectory
+        .appending(path: Bundle.main.bundleIdentifier ?? "DotDesktop")
+        .appending(path: "Spaces/v1.json")
+    private static var jobs: [String: Process] = [:]
+    private var folders = Set<String>()
+    private var documents = Set<String>()
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        page = WKWebView(frame: .zero, configuration: config)
+        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
+        index = bundle.url(forResource: "index", withExtension: "html", subdirectory: "Spaces")
+        super.init()
+        config.userContentController.add(self, name: "spaces")
+        page.navigationDelegate = self
+        panel.title = "工作空间"
+        panel.isReleasedWhenClosed = false
+        panel.contentMinSize = NSSize(width: 890, height: 540)
+        panel.contentView = page
+        panel.center()
+        panel.setFrameAutosaveName("DotSpaces")
+        load()
+    }
+
+    func show() {
+        panel.deminiaturize(nil)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func load() {
+        guard let index else { return }
+        page.loadFileURL(index, allowingReadAccessTo: index.deletingLastPathComponent())
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.targetFrame?.isMainFrame == true && action.request.url == index ? .allow : .cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Self.stopRunningTasks()
+        load()
+    }
+
+    static func stopRunningTasks() {
+        for job in jobs.values where job.isRunning { job.terminate() }
+        jobs.removeAll()
+    }
+
+    private func emit(_ kind: String, _ value: Any, _ key: String = "") {
+        page.callAsyncJavaScript("window.receive(kind, value, key)",
+                                 arguments: ["kind": kind, "value": value, "key": key],
+                                 in: nil, in: .page, completionHandler: nil)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, page.url == index,
+              let body = message.body as? [String: Any], let op = body["op"] as? String else { return }
+        let key = body["key"] as? String ?? ""
+        let value = body["value"] as? String ?? ""
+        do {
+            switch op {
+            case "load":
+                let data = FileManager.default.fileExists(atPath: store.path) ? try Data(contentsOf: store) : nil
+                if let data {
+                    let db = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                    for space in db?["spaces"] as? [[String: Any]] ?? [] {
+                        if let cwd = space["cwd"] as? String { folders.insert(cwd) }
+                        documents.formUnion(space["docs"] as? [String] ?? [])
+                    }
+                }
+                emit("load", data.map { String(decoding: $0, as: UTF8.self) } ?? "")
+            case "save":
+                try FileManager.default.createDirectory(at: store.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                try Data(value.utf8).write(to: store, options: .atomic)
+            case "folder", "doc":
+                let picker = NSOpenPanel()
+                picker.canChooseDirectories = op == "folder"
+                picker.canChooseFiles = op == "doc"
+                if op == "doc" { picker.allowedContentTypes = [.plainText, .pdf, .rtf] }
+                picker.beginSheetModal(for: panel) { [weak self] response in
+                    guard response == .OK, let path = picker.url?.path else { return }
+                    if op == "folder" { self?.folders.insert(path) }
+                    else { self?.documents.insert(path) }
+                    self?.emit(op, path, key)
+                }
+            case "open" where documents.contains(value):
+                NSWorkspace.shared.open(URL(fileURLWithPath: value))
+            case "start" where folders.contains(value):
+                try start(key, directory: value)
+            case "send":
+                guard let pipe = Self.jobs[key]?.standardInput as? Pipe else { return }
+                try pipe.fileHandleForWriting.write(contentsOf: Data((value + "\n").utf8))
+            case "stop":
+                if let job = Self.jobs.removeValue(forKey: key), job.isRunning { job.terminate() }
+            default: emit("error", "无法执行操作，请检查项目目录", key)
+            }
+        } catch {
+            emit("error", error.localizedDescription, key)
+        }
+    }
+
+    private func start(_ key: String, directory: String) throws {
+        guard Self.jobs[key] == nil else { return }
+        let process = Process()
+        let output = Pipe()
+        let paths = ["/opt/homebrew/bin", "/usr/local/bin"] +
+            (ProcessInfo.processInfo.environment["PATH"] ?? "").components(separatedBy: ":")
+        guard let binary = paths.filter({ $0.hasPrefix("/") }).map({ $0 + "/codex" })
+            .first(where: FileManager.default.isExecutableFile(atPath:)) else {
+            emit("error", "未找到 Codex CLI，请安装并在终端运行 codex login", key)
+            return
+        }
+        process.environment = ProcessInfo.processInfo.environment.merging(["PATH": paths.joined(separator: ":")]) { _, new in new }
+        process.executableURL = URL(fileURLWithPath: binary)
+        process.currentDirectoryURL = URL(fileURLWithPath: directory)
+        process.arguments = ["app-server"]
+        process.standardInput = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        Self.jobs[key] = process
+        DispatchQueue.global(qos: .utility).async {
+            var buffer = Data()
+            let reader = output.fileHandleForReading
+            while let bytes = try? reader.read(upToCount: 65536), !bytes.isEmpty {
+                buffer.append(bytes)
+                while let end = buffer.firstIndex(of: 10) {
+                    let line = String(decoding: buffer[..<end], as: UTF8.self)
+                    buffer.removeSubrange(...end)
+                    DispatchQueue.main.async { [weak self] in
+                        if Self.jobs[key] === process { self?.emit("line", line, key) }
+                    }
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                if Self.jobs[key] === process {
+                    Self.jobs.removeValue(forKey: key)
+                    self?.emit("error", "Codex 连接已关闭，请检查 CLI 和登录状态", key)
+                }
+            }
+        }
+    }
+}
