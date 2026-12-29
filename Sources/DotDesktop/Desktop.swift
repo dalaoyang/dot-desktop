@@ -31,6 +31,21 @@ private struct ChatCommands: Commands {
     }
 }
 
+private final class ChatWindow: NSWindow {
+    var toggleFocus: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Consume the shortcut before WKWebView can handle the site's sidebar command.
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift],
+           event.charactersIgnoringModifiers?.lowercased() == "s", let toggleFocus {
+            if !event.isARepeat { toggleFocus() }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 @MainActor
 final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     let page = Browser()
@@ -69,9 +84,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let chat = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 760),
+        let chat = ChatWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 760),
                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
                             backing: .buffered, defer: false)
+        chat.toggleFocus = { [weak self] in self?.focused.toggle() }
         chat.title = displayName(name)
         chat.isReleasedWhenClosed = false
         chat.contentMinSize = NSSize(width: 360, height: 480)

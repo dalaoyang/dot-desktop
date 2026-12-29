@@ -77,5 +77,48 @@ async (install, css) => {
     focus.set(true);
     restored();
     focus.set(false);
+    // No main, sidebar IDs or test IDs. Both rail variants share a width wrapper.
+    const path = '/dots/00000000-0000-0000-0000-000000000000~' + 'a'.repeat(32);
+    const links = '<a href="/space">A</a><a href="https://chatgpt.com/plugins">B</a><button>X</button><button>Y</button>';
+    document.body.innerHTML = '<div style="display:flex"><div style="width:25%"><div>' + links +
+        '</div><div hidden>' + links + '</div></div><div style="margin-left:10%"><button>M</button>' +
+        '<div role="log">' + links + '</div><button>A</button><div contenteditable="true">draft</div></div></div>';
+    const shell = document.body.firstElementChild;
+    const [nav, chat] = shell.children;
+    const box = chat.lastElementChild;
+    for (const route of ['/dots/home', path.slice(0, -1), path + '/login', '/c/id']) {
+        url.pathname = route;
+        focus.set(true);
+        assert(nav.offsetWidth > 0, 'reject non-Dot route');
+    }
+    url.pathname = path;
+    focus.set(true);
+    const compound = () => {
+        assert(!nav.offsetWidth && chat.offsetWidth === shell.offsetWidth, 'compound layout');
+        assert([...chat.children].every(el => el.getClientRects().length), 'preserve conversation and controls');
+        assert(!focus.status().includes('aaaa') && !focus.status().includes('draft'), 'private diagnostics');
+    };
+    compound();
+    focus.set(false);
+    assert(nav.offsetWidth && !active && !document.adoptedStyleSheets.length, 'compound restore');
+    nav.firstElementChild.hidden = true;
+    nav.lastElementChild.hidden = false;
+    nav.style.width = '6%';
+    box.replaceWith(document.createElement('textarea'));
+    focus.set(true);
+    compound();
+    nav.insertAdjacentHTML('beforeend', '<div data-testid="approval"></div>');
+    await tick();
+    assert(nav.offsetWidth, 'protect approval');
+    nav.lastElementChild.remove();
+    await tick();
+    compound();
+    nav.remove();
+    await tick();
+    assert(!document.adoptedStyleSheets.length, 'ignore links in conversation');
+    shell.prepend(nav);
+    await tick();
+    compound();
+    focus.set(false);
     return 'PASS';
 }

@@ -10,6 +10,11 @@
         'global-navigation'].map(id => '[data-testid="' + id + '"]').join(',');
     const protectedUI = [composer, dot, 'main', '[role="main"]', '[role="dialog"]', 'dialog',
         '[role="alert"]', '[data-testid*="approval"]', '[data-message-author-role]'].join(',');
+    const editor = 'textarea:not(:disabled):not([readonly]), [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]';
+    const conversation = 'article, [role="log"], [role="feed"], [role="alertdialog"], [data-message-author-role], [data-testid^="conversation-turn-"], [data-testid*="approval"]';
+    const navLink = path => [path, location.origin + path].flatMap(url =>
+        ['a[href="' + url + '"]', 'a[href="' + url + '/"]', 'a[href^="' + url + '?"]']).join(',');
+    const space = navLink('/space'), plugins = navLink('/plugins');
     const verification = 'input[type="password"], input[autocomplete="one-time-code"], #challenge-form, [data-testid="login-button"], [data-testid="signup-button"], [data-testid="error-page"], [data-testid="auth-modal"]';
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
@@ -29,7 +34,8 @@
             marked.get(el) === kind && el.getAttribute(attr) === kind)) return;
 
         // Anchor a visible turn across a width change without touching its content.
-        const main = document.querySelector('main, [role="main"]');
+        const main = document.querySelector('main, [role="main"]') ||
+            [...next, ...marked].find(([, kind]) => kind === 'content')?.[0];
         let scroll = main?.querySelector('[data-testid^="conversation-turn-"], [data-message-author-role]');
         while (scroll && scroll !== document.body &&
                !/auto|scroll/.test(getComputedStyle(scroll).overflowY)) scroll = scroll.parentElement;
@@ -49,9 +55,61 @@
         else if (anchor) scroll.scrollTop += anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top - offset;
     }
 
+    function collapse(next, rail, content) {
+        const shell = rail.parentElement;
+        const style = getComputedStyle(shell);
+        if (style.display.includes('grid')) {
+            if (shell.children.length !== 2 || !/^[\d.]+px [\d.]+px$/.test(style.gridTemplateColumns)) return false;
+            next.set(shell, 'grid');
+        }
+        next.set(rail, 'hide');
+        next.set(content, 'content');
+        return true;
+    }
+
+    // On the compound Dot route the app can use anonymous divs for both columns.
+    // Require a separate navigation branch before the editor, never a link in a turn.
+    function compoundLayout(next) {
+        const inputs = [...document.querySelectorAll(editor)].filter(el =>
+            el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+            !el.closest('dialog, [role="dialog"], [hidden], [inert], [aria-hidden="true"], ' + conversation));
+        const candidates = new Map();
+        let pair = false, guarded = false;
+        for (const input of inputs) {
+            for (let content = input.parentElement; content?.parentElement; content = content.parentElement) {
+                if (content.closest('form') || !content.querySelector('button, [role="button"]')) continue;
+                for (let rail = content.previousElementSibling; rail; rail = rail.previousElementSibling) {
+                    if (!rail.querySelector(space) || !rail.querySelector(plugins)) continue;
+                    pair = true;
+                    const unsafe = [protectedUI, editor, conversation].join(',');
+                    if (rail.matches(unsafe) || rail.querySelector(unsafe) ||
+                        rail.querySelectorAll('button, [role="button"]').length < 2) {
+                        guarded = true;
+                        continue;
+                    }
+                    candidates.set(rail, content);
+                }
+            }
+        }
+        report += '\n可见编辑器：' + (inputs.length ? '有' : '无') +
+            '　同级导航链接：' + (pair ? '有' : '无') +
+            '\n保护规则触发：' + (guarded ? '是' : '否') +
+            '　唯一侧栏：' + (candidates.size === 1 ? '是' : '否');
+        if (candidates.size !== 1) return;
+        const [[rail, content]] = candidates;
+        if (collapse(next, rail, content)) hideControls(next, content);
+    }
+
     function layout() {
         const next = new Map();
         const path = location.pathname;
+        const compound = /^\/dots\/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}~[a-f\d]{32}\/?$/i.test(path);
+        if (compound) {
+            report = '路由：Dot 复合对话';
+            if (document.querySelector(verification)) report += '\n验证或异常页面';
+            else compoundLayout(next);
+            return next;
+        }
         const entry = /^\/dots\/?$/.test(path);
         const detail = /^\/dots\/(?:c\/)?[\w-]+\/?$/.test(path);
         const chat = /^\/c\/[\w-]+\/?$/.test(path);
@@ -84,15 +142,14 @@
             if (branch !== rail) continue;
             const content = [...shell.children].find(child => child.contains(main));
             if (!content || !(rail.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-            const display = getComputedStyle(shell).display;
-            if (display.includes('grid')) {
-                if (shell.children.length !== 2 || !getComputedStyle(shell).gridTemplateColumns.match(/^[\d.]+px [\d.]+px$/)) continue;
-                next.set(shell, 'grid');
-            }
+            if (!collapse(next, rail, content)) continue;
             next.set(el, 'hide');
-            if (rail !== el) next.set(rail, 'hide');
-            next.set(content, 'content');
         }
+        hideControls(next, main);
+        return next;
+    }
+
+    function hideControls(next, main) {
         for (const el of document.querySelectorAll(controls)) {
             if (el.closest('dialog, [role="dialog"], [role="menu"], aside, article, form, ' + dot)
                 || el.querySelector(protectedUI)) continue;
@@ -100,7 +157,6 @@
                 (!main.contains(el) && el.matches('[data-testid="open-sidebar-button"], [data-testid="global-navigation"]')))
                 next.set(el, 'hide');
         }
-        return next;
     }
 
     function update() {
@@ -115,7 +171,7 @@
             enabled = value;
             if (enabled) {
                 observer.observe(document, { subtree: true, childList: true, attributes: true,
-                    attributeFilter: ['id', 'data-testid', 'role', 'hidden', 'inert', 'type', 'autocomplete'] });
+                    attributeFilter: ['id', 'data-testid', 'role', 'hidden', 'inert', 'type', 'autocomplete', 'contenteditable', 'href', 'aria-hidden', 'disabled', 'readonly'] });
                 for (const event of events) addEventListener(event, schedule);
             } else {
                 observer.disconnect();

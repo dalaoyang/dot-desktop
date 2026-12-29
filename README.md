@@ -23,6 +23,7 @@
 
 以下是 `Sources/DotDesktop/Focus/DotFocusMode.js` 使用的**待实机确认**规则。用已登录账号分别检查入口、已有对话、刷新和前进后退。
 
+- 已在本机观察到 `/dots` 经 `/dots/home` 进入 `/dots/<UUID>~<32位十六进制>`。复合路径使用独立规则，不要求 main 或 testid。检查诊断中的可见编辑器、同级导航链接、保护规则和唯一侧栏。只有可编辑区前面的独立分支同时含 /space、/plugins 和多个按钮，并通过对话与审批保护检查，才折叠该分支。导航和编辑器的 DOM 结构仍需实机复验。主窗口会先于网页处理 ⇧⌘S。
 - 支持 `/dots`。候选 `/dots/<id>`、`/dots/c/<id>` 和 `/c/<id>` 还要求主区域或页头有 Dot 标识，即 data-testid 为 dot-header、dots-header、dot-conversation 或 dot-menu。普通对话不能只凭 /c/ 路径开启。
 - 核对 `main` 或 `[role=main]` 内的 `#prompt-textarea` 或 composer-text-input，以及独立左栏的 `#stage-slideover-sidebar`、`#stage-sidebar-tiny-bar`、sidebar 或 left-sidebar。核对页头 open-sidebar-button、close-sidebar-button、chatgpt-logo 等控件是否与 Dot 菜单分离。未知路由或布局需更新规则及离线测试。
 - 分别在 360、520 和宽屏下检查侧栏占位、Dot 头像与菜单、设置、语音、附件和发送按钮。在历史中间保留一份未发送草稿，反复切换检查位置、选择复制及右侧面板，重启检查模式记忆。还需核对流式消息、图片、Markdown、工具和审批、登录验证、异常提示及下方 MVP 清单。
