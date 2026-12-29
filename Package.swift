@@ -1,11 +1,17 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+var targets: [Target] = [
+    .target(name: "DotCore"),
+    .testTarget(name: "DotCoreTests", dependencies: ["DotCore"])
+]
+#if os(macOS)
+targets.append(.executableTarget(name: "DotDesktop", dependencies: ["DotCore"]))
+#endif
+
 let package = Package(
     name: "DotDesktop",
     platforms: [.macOS(.v26)],
-    targets: [
-        .executableTarget(name: "DotDesktop")
-    ],
+    targets: targets,
     swiftLanguageModes: [.v5]
 )
