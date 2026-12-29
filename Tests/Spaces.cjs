@@ -9,11 +9,15 @@ function protocol() {
     const sent = [];
     const task = {log:[]};
     const run = new Run(task,"/tmp","hello",m=>sent.push(m));
-    run.receive({id:2,result:{thread:{id:"x"},sandbox:{type:"workspaceWrite"}}});
+    run.receive({id:1,result:{}});
+    run.receive({id:4,result:{requiresOpenaiAuth:false}});
+    run.receive({id:2,result:{cwd:"/tmp",thread:{id:"x"},sandbox:{type:"workspaceWrite"}}});
     assert.equal(task.state,"blocked");
     assert.ok(!sent.some(m=>m.method==="turn/start"));
     const next = new Run(task,"/tmp","retry",m=>sent.push(m));
-    next.receive({id:2,result:{thread:{id:"x"},sandbox:{type:"readOnly"},approvalPolicy:"on-request",approvalsReviewer:"user"}});
+    next.receive({id:1,result:{}});
+    next.receive({id:4,result:{requiresOpenaiAuth:false}});
+    next.receive({id:2,result:{cwd:"/tmp",thread:{id:"x"},sandbox:{type:"readOnly"},approvalPolicy:"on-request",approvalsReviewer:"user"}});
     next.receive({id:3,result:{turn:{id:"t"}}});
     const params = {threadId:"x",turnId:"t",itemId:"file"};
     next.receive({method:"item/started",params:{...params,item:{type:"fileChange",id:"file",changes:[{path:"a.md",diff:"+abc"}]}}});
@@ -83,8 +87,9 @@ async function test(browser) {
         const {key} = await last("start");
         const line = obj=>send("line",JSON.stringify(obj),key);
         await line({id:1,result:{}});
+        await line({id:4,result:{requiresOpenaiAuth:false}});
         assert.equal(JSON.parse((await last("send")).value).method,"thread/start");
-        await line({id:2,result:{thread:{id:name},sandbox:{type:"readOnly"},approvalPolicy:"on-request",approvalsReviewer:"user"}});
+        await line({id:2,result:{cwd:"/tmp/"+name,thread:{id:name},sandbox:{type:"readOnly"},approvalPolicy:"on-request",approvalsReviewer:"user"}});
         await line({id:3,result:{turn:{id:"1"}}});
         await line({method:"turn/started",params:{threadId:name,turn:{id:"1"}}});
         return line;
@@ -116,6 +121,7 @@ async function test(browser) {
     await page.fill("#reply textarea","continue");
     await click("#reply button");
     await send("line",'{"id":1,"result":{}}',(await last("start")).key);
+    await send("line",'{"id":4,"result":{"requiresOpenaiAuth":false}}',(await last("start")).key);
     const resume = JSON.parse((await last("send")).value);
     assert.equal(resume.method,"thread/resume");
     assert.equal(resume.params.threadId,"HERA");

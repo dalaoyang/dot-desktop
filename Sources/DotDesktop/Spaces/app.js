@@ -22,7 +22,8 @@ function warn(message) {
     $("output").textContent = message;
 }
 function save() {
-    const json = JSON.stringify(validate(db));
+    // Outstanding requests belong only to the current pipe, never to a restored session.
+    const json = JSON.stringify(validate(db),(key,value)=>key==="requests"?undefined:value);
     if (native) post("save",json);
     else localStorage.setItem("spaces-v1",json);
 }
@@ -421,6 +422,53 @@ $("#confirm").onclick=()=>{
     start(s,null,prompt);
 };
 
+// Transient tokens stay off disk. WKWebView only redraws the selected stream.
+function liveProgress(run) {
+    const live=$("#live");
+    live.replaceChildren();
+    if(!run) return;
+    const stages={1:"正在启动 CLI…",4:"正在检查登录状态…",2:"正在核对项目与权限…",3:"等待 Codex 开始本轮…"};
+    if(run.expected) el(live,"small",stages[run.expected]);
+    for(const part of run.plan || []) {
+        const status={pending:"待执行",inProgress:"进行中",completed:"完成"}[part.status] || "计划";
+        el(live,"p",status+" · "+part.step);
+    }
+    for(const text of run.stream.values()) {
+        el(live,"strong","Codex 正在回复");
+        el(live,"div",text,"delta");
+    }
+}
+function renderChanges(t) {
+    const root=$("#changes");
+    root.replaceChildren();
+    if(owner.demo || !t.rounds?.length) return;
+    const latest=t.rounds.at(-1);
+    if(!t.latestTurn) el(root,"p","此次尚未建立新轮次，以下仅为历史记录。");
+    for(const round of [...t.rounds].reverse()) {
+        const currentRound=latest===round && round.id===t.latestTurn;
+        const text=round.diff ?? round.files.join("\n\n");
+        const title=(currentRound?"本轮":"历史")+" · "+time(round.at);
+        if(!text) {
+            if(currentRound) el(root,"p",title+" · 尚无服务端 Diff，请在项目中核对实际文件。");
+            continue;
+        }
+        const b=button(root,title+" · 查看变更 →",()=>{
+            $("#patch h2").textContent=title;
+            $("#patch p").textContent=(round.diff!=null?"App Server 汇总 Diff":"已完成文件操作的补丁，按事件顺序显示")+
+                "。仅含服务端报告的变更，可能不包含命令直接写入或后续外部修改。";
+            const code=$("#patch pre");
+            code.replaceChildren();
+            for(const line of text.split("\n")) {
+                const style=line.startsWith("+")?"plus":line.startsWith("-")?"minus":line.startsWith("@@")?"hunk":"";
+                el(code,"span",line+"\n",style);
+            }
+            $("#patch").showModal();
+            code.scrollTop=0;
+        },"diffLink");
+        b.title="查看此轮最新变更快照";
+    }
+}
+
 function detail() {
     const t=current;
     $("#detail").hidden=false;
@@ -443,11 +491,14 @@ function detail() {
     const actions=$("#actions");
     actions.replaceChildren();
     const run=runs.get(t.id);
+    liveProgress(run);
+    renderChanges(t);
     $("#reply").hidden=!!run || t.state==="review";
     $("#reply small").textContent=owner.demo?"仅本地模拟":t.thread?"继续原会话":"尚无会话，将新建";
     if(t.state==="review") {
         const request=t.requests?.[0];
-        el(actions,"strong",owner.demo?"模拟审批":"核对完整请求，允许后可能超出只读沙箱");
+        el(actions,"strong",owner.demo?"模拟审批":(request.fileId?"待审批补丁 · 尚未应用":"待审批命令")+" · 允许后可能超出只读沙箱");
+        if(!owner.demo) el(actions,"small","项目："+owner.cwd+" · 当前待审 "+t.requests.length+" 项");
         el(actions,"pre",owner.demo?"模拟请求 · swift test":request.text);
         function decide(allow) {
             if(current!==t || t.state!=="review") return;
@@ -485,6 +536,7 @@ function update(t,advance=false) {
     t.updated=Date.now();
     t.times??=Array(Math.max(0,t.log.length-1)).fill(null);
     while(t.times.length<t.log.length) t.times.push(t.updated);
+    if(runs.has(t.id) && (!t.requests || runs.get(t.id).turn)) clearTimeout(runs.get(t.id).timer);
     if(!t.requests && runs.has(t.id)) {
         post("stop","",runs.get(t.id).key);
         runs.delete(t.id);
@@ -511,6 +563,12 @@ function start(s,existing,prompt) {
         const run=new Run(t,s.cwd,prompt,msg=>post("send",JSON.stringify(msg),key));
         run.key=key;
         runs.set(t.id,run);
+        run.timer=setTimeout(()=>{
+            if(runs.get(t.id)===run && !run.turn) {
+                finish(t,"blocked",faults.timeout);
+                update(t);
+            }
+        },45000);
     }
     update(t,!!existing);
     if(!existing) {
@@ -572,12 +630,33 @@ window.receive = (kind,value,key)=>{
         const run = Array.from(runs.values()).find(x=>x.key===key);
         if (!run) return;
         const t = run.task;
-        const before = [t.thread,t.state,t.log.length,t.requests.length].join("/");
+        const signature=()=>[t.thread,t.state,t.log.length,t.requests?.length,run.expected].join("/");
+        const before=signature();
+        let method;
         try {
-            if (kind==="error") finish(t,"blocked",value);
-            else run.receive(JSON.parse(value));
-        } catch (e) { finish(t,"blocked","协议错误 · "+e.message); }
-        if (before !== [t.thread,t.state,t.log.length,t.requests?.length].join("/")) update(t);
+            if (kind==="error") finish(t,"blocked",Object.hasOwn(faults,value)?faults[value]:faults.closed);
+            else {
+                const msg=JSON.parse(value);
+                method=msg.method;
+                run.receive(msg);
+            }
+        } catch { finish(t,"blocked",faults.protocol); }
+        if(before!==signature()) {
+            update(t);
+        } else if(method==="turn/diff/updated") {
+            save();
+            if(current===t) renderChanges(t);
+        } else if(current===t && !run.frame &&
+            (method==="item/agentMessage/delta" || method==="turn/plan/updated")) {
+            run.frame=requestAnimationFrame(()=>{
+                run.frame=null;
+                if(current!==t || runs.get(t.id)!==run) return;
+                const history=$("#history");
+                const follow=history.scrollHeight-history.scrollTop-history.clientHeight<64;
+                liveProgress(run);
+                if(follow) history.scrollTop=history.scrollHeight;
+            });
+        }
     }
 };
 $("aside").inert = $("main").inert = true;

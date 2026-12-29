@@ -1,5 +1,5 @@
 // Explicit opt-in. Uses the CLI's own account and may consume model quota.
-const {Run} = require("../Sources/DotDesktop/Spaces/core.js");
+const {Run,failure} = require("../Sources/DotDesktop/Spaces/core.js");
 const {spawn} = require("node:child_process");
 const {createInterface} = require("node:readline");
 const {mkdtempSync} = require("node:fs");
@@ -7,7 +7,7 @@ const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 
 if (process.env.SPACES_LIVE !== "1") throw Error("Set SPACES_LIVE=1 to run");
-const cwd = mkdtempSync(join(tmpdir(),"spaces-"));
+const cwd = require("node:fs").realpathSync(mkdtempSync(join(tmpdir(),"spaces-")));
 const task = {log:[]};
 function run(prompt) {
     return new Promise((resolve,reject)=>{
@@ -30,14 +30,14 @@ function run(prompt) {
         });
         createInterface({input:child.stdout}).on("line",line=>{
             const msg = JSON.parse(line);
-            if (msg.id != null || ["turn/started","turn/completed","item/completed","error"].includes(msg.method))
-                console.log("<",msg.method || msg.id,msg.params?.item?.type || "",msg.error?.code || msg.params?.turn?.status || "");
+            if (msg.id===4 && msg.result) console.log("auth gate returned");
             if (msg.id===2 && msg.result) console.log("policy",msg.result.sandbox?.type,msg.result.approvalPolicy,msg.result.approvalsReviewer);
-            const error = msg.params?.error || msg.params?.turn?.error;
-            if (error?.message) console.log(error.codexErrorInfo, error.message.match(/401|403|429|502|503|timeout|disconnected|unauthorized|connection failed/ig));
+            if (msg.method==="turn/started") console.log("turn/started");
+            const error = msg.params?.error || msg.params?.turn?.error || msg.error;
+            if (error) console.log(failure(error));
             client.receive(msg);
-            if (task.requests?.length) client.decide(task.requests[0].id,false);
-            if (!task.requests) child.kill();
+            if (task.requests?.length) { child.kill(); reject(Error("Unexpected approval, disconnected without deciding")); }
+            if (!task.requests) { if(task.state==="blocked") console.log(task.log.at(-1)); child.kill(); }
         });
     });
 }

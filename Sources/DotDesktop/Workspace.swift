@@ -11,6 +11,7 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let page: WKWebView
     private let index: URL?
     private let store: URL
+    private let executable: URL?
     private static let defaultStore = URL.applicationSupportDirectory
         .appending(path: Bundle.main.bundleIdentifier ?? "DotDesktop")
         .appending(path: "Spaces/v1.json")
@@ -18,7 +19,8 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var folders = Set<String>()
     private var documents = Set<String>()
 
-    init(storageURL: URL? = nil) {
+    init(storageURL: URL? = nil, executable: URL? = nil) {
+        self.executable = executable
         store = storageURL ?? Self.defaultStore
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -85,7 +87,9 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 if let data {
                     let db = try JSONSerialization.jsonObject(with: data) as? [String: Any]
                     for space in db?["spaces"] as? [[String: Any]] ?? [] {
-                        if let cwd = space["cwd"] as? String { folders.insert(cwd) }
+                        if space["demo"] as? Bool == false, let cwd = space["cwd"] as? String {
+                            folders.insert(cwd)
+                        }
                         documents.formUnion(space["docs"] as? [String] ?? [])
                     }
                 }
@@ -98,11 +102,15 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             case "folder", "doc":
                 guard let panel = page.window else { return }
                 let picker = NSOpenPanel()
+                if op == "folder" {
+                    picker.message = "仅选择可信项目。Codex 可以读取项目内容，超出只读权限的请求需要逐次确认。"
+                    picker.prompt = "信任并选择"
+                }
                 picker.canChooseDirectories = op == "folder"
                 picker.canChooseFiles = op == "doc"
                 if op == "doc" { picker.allowedContentTypes = [.plainText, .pdf, .rtf] }
                 picker.beginSheetModal(for: panel) { [weak self] response in
-                    guard response == .OK, let path = picker.url?.path else { return }
+                    guard response == .OK, let path = picker.url?.resolvingSymlinksInPath().path else { return }
                     if op == "folder" { self?.folders.insert(path) }
                     else { self?.documents.insert(path) }
                     self?.emit(op, path, key)
@@ -116,10 +124,12 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 try pipe.fileHandleForWriting.write(contentsOf: Data((value + "\n").utf8))
             case "stop":
                 if let job = Self.jobs.removeValue(forKey: key), job.isRunning { job.terminate() }
-            default: emit("error", "无法执行操作，请检查项目目录", key)
+            default: emit("error", "project", key)
             }
         } catch {
-            emit("error", error.localizedDescription, key)
+            let denied = (error as? CocoaError)?.code == .fileReadNoPermission
+            let code = denied ? "permission" : (op == "send" ? "closed" : "launch")
+            emit("error", key.isEmpty ? "请检查应用支持目录及磁盘权限" : code, key)
         }
     }
 
@@ -127,11 +137,19 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard Self.jobs[key] == nil else { return }
         let process = Process()
         let output = Pipe()
-        let paths = ["/opt/homebrew/bin", "/usr/local/bin"] +
-            (ProcessInfo.processInfo.environment["PATH"] ?? "").components(separatedBy: ":")
-        guard let binary = paths.filter({ $0.hasPrefix("/") }).map({ $0 + "/codex" })
-            .first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            emit("error", "未找到 Codex CLI，请安装并在终端运行 codex login", key)
+        let manager = FileManager.default
+        var isFolder: ObjCBool = false
+        guard directory.hasPrefix("/"), manager.fileExists(atPath: directory, isDirectory: &isFolder),
+              isFolder.boolValue, manager.isReadableFile(atPath: directory),
+              manager.isExecutableFile(atPath: directory) else {
+            emit("error", "project", key)
+            return
+        }
+        let paths = ["/opt/homebrew/bin", "/usr/local/bin", manager.homeDirectoryForCurrentUser.path + "/.local/bin"] +
+            (ProcessInfo.processInfo.environment["PATH"] ?? "").components(separatedBy: ":").filter { $0.hasPrefix("/") }
+        let candidates = executable.map { [$0.path] } ?? paths.map { $0 + "/codex" }
+        guard let binary = candidates.first(where: manager.isExecutableFile(atPath:)) else {
+            emit("error", candidates.contains(where: { manager.fileExists(atPath: $0) }) ? "permission" : "missing", key)
             return
         }
         process.environment = ProcessInfo.processInfo.environment.merging(["PATH": paths.joined(separator: ":")]) { _, new in new }
@@ -159,7 +177,7 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             DispatchQueue.main.async { [weak self] in
                 if Self.jobs[key] === process {
                     Self.jobs.removeValue(forKey: key)
-                    self?.emit("error", "Codex 连接已关闭，请检查 CLI 和登录状态", key)
+                    self?.emit("error", "closed", key)
                 }
             }
         }

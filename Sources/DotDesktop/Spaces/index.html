@@ -55,11 +55,17 @@
   <div class="scroll" id="history">
     <div id="state"></div><h2></h2>
     <h3>执行时间线 <small></small></h3><article></article>
+    <div id="live" aria-live="polite"></div>
+    <div id="changes"></div>
     <div id="actions"></div>
   </div>
   <form id="reply"><textarea rows="2" required maxlength="12000" aria-label="回复" placeholder="继续讨论，或提出修改意见…"></textarea>
     <footer><small></small><span class="grow"></span><button class="primary">发送 ↑</button></footer></form>
 </section>
+<dialog id="patch">
+  <header><h2></h2><span class="grow"></span><button class="dismiss">关闭</button></header>
+  <p></p><pre tabindex="0"></pre>
+</dialog>
 <dialog id="find">
   <header><h2>搜索工作空间与任务</h2><span class="grow"></span><button class="dismiss">关闭</button></header>
   <input type="search" placeholder="任务名、工作空间或记录关键词" maxlength="200">
@@ -87,8 +93,8 @@
   <label>名称<input id="name" maxlength="60"></label>
   <div id="parts"></div>
   <p id="folder"></p>
-  <button id="choose">选择项目文件夹…</button>
-  <p id="hint">按关键词生成布局，可手动调整。仅在发起任务时启动本机 Codex，默认只读，提权需审批。</p>
+  <button id="choose">选择可信项目文件夹…</button>
+  <p id="hint">仅选择可信项目。发起任务时启动本机 Codex，默认只读，提权需逐次确认。回复、补丁和草稿会明文保存在本机。</p>
   <footer><button class="danger" id="remove">删除空间</button><span class="grow"></span><button id="cancel">取消</button><button id="save" class="primary">创建</button></footer>
 </dialog>
 <script src="core.js"></script>
