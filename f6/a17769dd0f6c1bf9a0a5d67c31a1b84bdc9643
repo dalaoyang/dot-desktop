@@ -1,0 +1,19 @@
+README.md
+  s_e71fdb91313ee7::t_51c547eba9373f 18-19,22-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.10",
+  "base_commit_sha": "f6a17769dd0f6c1bf9a0a5d67c31a1b84bdc9643",
+  "prompts": {},
+  "sessions": {
+    "s_e71fdb91313ee7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0d1-0c8b-7c71-a1ea-c1773b5cc23a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dalaoyang <28138900+dalaoyang@users.noreply.github.com>"
+    }
+  }
+}
