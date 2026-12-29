@@ -15,9 +15,9 @@ Dot Desktop 是独立开发的非官方客户端，与 OpenAI 无隶属关系。
 
 ## 安装与升级
 
-**v0.2.2 使用 ad hoc 本机签名，未经 Apple 公证。** 首次打开时 macOS 可能阻止运行。请先核对来源和校验值，参考 [Apple 的安全说明](https://support.apple.com/zh-cn/102445) 决定是否打开，也可审核源码后自行构建。无需关闭系统安全机制。
+**v0.2.3 使用 ad hoc 本机签名，未经 Apple 公证。** 首次打开时 macOS 可能阻止运行。请先核对来源和校验值，参考 [Apple 的安全说明](https://support.apple.com/zh-cn/102445) 决定是否打开，也可审核源码后自行构建。无需关闭系统安全机制。
 
-1. 在 [GitHub Releases](https://github.com/dalaoyang/dot-desktop/releases/latest) 的 **Assets** 中，将以 `.app.zip` 结尾的应用压缩包和 `SHA256SUMS.txt` 下载到同一目录。也可以直接下载 v0.2.2 的 [Apple Silicon 安装包](https://github.com/dalaoyang/dot-desktop/releases/download/v0.2.2/Dot-Desktop-v0.2.2-arm64.app.zip) 和 [校验文件](https://github.com/dalaoyang/dot-desktop/releases/download/v0.2.2/SHA256SUMS.txt)。
+1. 在 [GitHub Releases](https://github.com/dalaoyang/dot-desktop/releases/latest) 的 **Assets** 中，将以 `.app.zip` 结尾的应用压缩包和 `SHA256SUMS.txt` 下载到同一目录。也可以直接下载 v0.2.3 的 [Apple Silicon 安装包](https://github.com/dalaoyang/dot-desktop/releases/download/v0.2.3/Dot-Desktop-v0.2.3-arm64.app.zip) 和 [校验文件](https://github.com/dalaoyang/dot-desktop/releases/download/v0.2.3/SHA256SUMS.txt)。
 2. 如果文件保存在「下载」目录，解压前在终端运行以下命令。确认输出显示对应压缩包名称和 `OK` 后再继续。
 
    ```bash
@@ -58,9 +58,13 @@ Dot Desktop 是独立开发的非官方客户端，与 OpenAI 无隶属关系。
 
 在「设置 → 外观」修改窗口标题，留空恢复默认名称。窗口标题与 Dock 中的应用名称分别设置。
 
-**跟随 Dot 头像**（main 分支新增，已发布的 v0.2.2 不含此开关）默认关闭。首次识别到已加载的 Dot 对话时，应用会询问一次。选择「开启跟随」会立即尝试同步；选择「暂不开启」后不再询问。以后可在「设置 → Dock 图标」或「显示 → Dock 图标」中切换。
+**v0.2.3 新增「跟随 Dot 头像」**，默认关闭。首次识别到已加载的 Dot 对话时，应用会询问一次。选择「开启跟随」会立即尝试同步。选择「暂不开启」后不再询问。以后可在「设置 → Dock 图标」或「显示 → Dock 图标」中切换。
 
-开启后，应用先恢复本机保存的图标，再在启动、唤起或切换对话时检查当前 Dot 的头像。只有图片变化才更新。同一网页中的动画头像仅在背景图更换后重新取帧，动画位移不会触发重复快照。冷启动时会检查图块的上下区域并比较两次采样，残缺或仍在变化的画面会跳过并有限次重试。跨启动按解码后的像素比较，避免仅因 PNG 编码不同而重写图标。未登录、断网、账号切换中、候选不唯一或网页限制读取时，继续使用上次的图标，不反复弹窗。关闭跟随后保留当前图标。
+开启后，应用启动时先恢复本机图标，再检查当前 Dot 的头像。唤起应用或切换对话时也会检查。头像未变时不会重复写入。关闭跟随后保留当前图标。
+
+对于支持的网页动画头像，应用会选取一个稳定的静态画面，去掉方形底色，按主体比例居中生成 512 × 512 的透明 PNG。若已开启跟随并保留了旧的白底缓存，下次成功同步时会自动替换。手动导入的图片保留原文件，不做去底处理。
+
+未登录、断网、账号切换中或无法确认唯一头像时，应用会保留上次的图标。头像加载不完整时会有限次重试。网页改版、缩放、遮挡或读取限制都可能导致同步失败，此时可手动选择图片。
 
 - **使用当前 Dot 头像** 手动获取一次，核对预览后确认。
 - **从图片选择** 支持 PNG、JPEG、HEIC、WebP 和 ICNS。
@@ -71,7 +75,7 @@ Dot Desktop 是独立开发的非官方客户端，与 OpenAI 无隶属关系。
 ## 隐私与兼容性
 
 - 登录与对话由官方网页处理。应用不会提取 Cookie 或令牌、收集聊天正文、自动发送消息或代为审批。网页本身仍会按服务提供方的规则处理数据。
-- 布局脚本在 WebKit 隔离环境中检查页面结构。只有在开启跟随或手动选择头像时，应用才尝试读取官方对话页顶部显示的唯一头像。对于已识别的动画背景头像，应用会短暂显示带不透明底色的静态帧，仅用 WebKit 获取该 52 × 56 点区域的快照。不会截取整个窗口、提取背景图地址或绕过跨域保护。遮挡、缩放或页面切换可能使本次同步跳过。Application Support 只保留当前图标，UserDefaults 保存跟随选择，不按账号或对话建立头像历史。
+- 布局脚本在 WebKit 隔离环境中检查页面结构。只有在开启跟随或手动选择头像时，应用才尝试读取官方对话页顶部显示的唯一头像。对于已识别的动画背景头像，应用只用 WebKit 在隔离的 52 × 56 点区域采集同一静态帧的浅色和黑色不透明底图，再在本机根据差值还原透明度。不会透过头像拍摄聊天内容。不会截取整个窗口、提取背景图地址或绕过跨域保护。Application Support 只保留当前图标，UserDefaults 保存跟随选择，不按账号或对话建立头像历史。
 - 应用与默认浏览器的登录会话相互独立。部分企业 SSO、外部附件或第三方验证可能转到浏览器。上传和下载使用系统文件选择窗口，保存时请选择新文件名。应用未启用 App Sandbox。
 
 ## 常见问题
@@ -91,7 +95,7 @@ Dot Desktop 是独立开发的非官方客户端，与 OpenAI 无隶属关系。
 使用 macOS 26 和 Xcode 26.3。安装路径不同时，请调整 `DEVELOPER_DIR`。项目使用 SwiftUI、AppKit、WKWebView 和 Swift Package Manager，无第三方包依赖。
 
 ```bash
-git clone --branch main --depth 1 https://github.com/dalaoyang/dot-desktop.git
+git clone --branch v0.2.3 --depth 1 https://github.com/dalaoyang/dot-desktop.git
 cd dot-desktop
 export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
 swift test --jobs 2
@@ -104,9 +108,8 @@ shasum -a 256 "dist/Dot Desktop.app.zip"
 
 [macOS 工作流](.github/workflows/mac.yml) 在 Apple Silicon 上还会启动解压后的应用，检查进程在六秒后仍然运行。若原生运行器排队，可手动运行工作流并选中 `cross_build`，使用 Intel Mac 交叉编译 arm64 包，此时跳过启动检查。不同构建的压缩包校验值可能不同。
 
-Swift 单元测试和离线 WKWebView 测试不需要真实账号。实机验收时还需检查冷启动与重载、登录与会话恢复、草稿与历史滚动、附件、语音、审批交互和头像选择。
+### v0.2.3 验证范围
 
-### 头像跟随验证
-
-- **CI 自动化范围**。Swift 测试检查合成头像残片、稳定帧与 PNG 像素比较、WebKit 异步返回值（含空值）、首次选择、拒绝、关闭跟随、重启恢复、重复更新和手动覆盖。离线 WKWebView 用模拟页面检查授权前不读取像素、图片与画布变化、模拟动画背景的局部快照、重复唤起、候选冲突、账号切换和消息配图排除。结果以对应提交的 [Actions 记录](https://github.com/dalaoyang/dot-desktop/actions) 为准。
-- **目标 Mac 待验证**。用实际账号确认首次询问只出现一次，检查自动获取与手动预览是否选中正确头像。更换头像后通过 Dock 和全局快捷键唤起，断网重启核对缓存。切换账号或遇到登录验证时确认不误换图标。最后验证关闭、手动覆盖和恢复默认生效，并复查聊天、附件和审批交互。
+- **目标 Mac 实测**已确认真实 Dot 头像能够同步，人物居中、背景透明。旧白底缓存已成功迁移，同一头像在重启后没有重复写入。
+- **自动化测试**使用合成头像和离线 WKWebView 页面，覆盖首次授权与拒绝、手动覆盖、重复唤起、账号切换、消息配图排除、残缺画面拒绝、透明边缘、浅色细节和缓存去重。测试无需真实账号，结果见对应提交的 [Actions 记录](https://github.com/dalaoyang/dot-desktop/actions)。
+- **兼容性边界**。实测结果仅覆盖已验证的设备和网页布局。其他账号、工作区和登录方式可能不同。升级后建议检查登录与会话恢复、冷启动与重载、草稿和历史滚动，以及附件、语音和审批交互。

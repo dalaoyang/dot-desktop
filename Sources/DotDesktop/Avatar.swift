@@ -1,6 +1,12 @@
 import DotCore
 import WebKit
 
+/// Keep the light sample visible while WebKit renders the black backing.
+/// This is a native sibling outside the web view, never part of its snapshot.
+private final class AvatarShield: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 extension Browser {
     enum AvatarResult {
         case offer, unchanged
@@ -46,12 +52,23 @@ extension Browser {
         guard await validSurface(id), !Task.isCancelled,
               let second = await snapshot(configuration, id: id, url: url),
               let final = AvatarFrame(second), final.complete, frame.matches(final) else { return nil }
-        let version = result["version"] as? String ?? ""
-        if let cached, let saved = AvatarFrame(png: cached), saved.complete, final.matches(saved) {
-            return .cached(version)
+        guard let host = view.window?.contentView else { return nil }
+        let shield = AvatarShield(frame: view.convert(region, to: host))
+        shield.image = NSImage(cgImage: second, size: region.size)
+        shield.imageScaling = .scaleAxesIndependently
+        host.addSubview(shield, positioned: .above, relativeTo: nil)
+        // Let WebKit paint the restored page before removing the light sample.
+        defer {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { shield.removeFromSuperview() }
         }
-        guard let data = NSBitmapImageRep(cgImage: second).representation(using: .png, properties: [:])
-        else { return nil }
+        let switched = await view.avatarValue("return await globalThis.dotDesktopFocus?.blackMatte(id)",
+                                             arguments: ["id": id])
+        guard switched as? Bool == true,
+              let black = await snapshot(configuration, id: id, url: url),
+              let cutout = AvatarCutout(light: second, black: black) else { return nil }
+        let version = result["version"] as? String ?? ""
+        if let cached, cutout.matches(cached) { return .cached(version) }
+        guard let data = cutout.png() else { return nil }
         return .image(data, version)
     }
 
