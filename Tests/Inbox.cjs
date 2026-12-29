@@ -86,10 +86,11 @@ async function test(browser) {
         const threadId = name+"-thread";
         const event = (method,params={},id)=>line({method,id,params:{threadId,turnId:turn,...params}});
         await line({id:1,result:{}});
+        await line({id:4,result:{requiresOpenaiAuth:false}});
         const resume = JSON.parse((await last("send")).value);
         assert.equal(resume.method,"thread/resume");
         assert.equal(resume.params.threadId,threadId);
-        await line({id:2,result:{thread:{id:threadId},sandbox:{type:"readOnly"},approvalPolicy:"on-request",approvalsReviewer:"user"}});
+        await line({id:2,result:{cwd:"/tmp/"+name,thread:{id:threadId},sandbox:{type:"readOnly"},approvalPolicy:"on-request",approvalsReviewer:"user"}});
         assert.match(JSON.parse((await last("send")).value).params.input[0].text,/请修改/);
         await line({method:"turn/started",params:{threadId,turn:{id:"old"}}});
         await line({method:"turn/completed",params:{threadId,turn:{id:"old",status:"completed"}}});

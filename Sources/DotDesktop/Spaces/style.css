@@ -138,3 +138,13 @@ body.drawer #veil:not([hidden]) {display:block}
 #resizeSide:hover {background:var(--tint)}
 body.expanded #resizeSide,body.collapsed #resizeSide {display:none}
 @media(max-width:1070px){#resizeSide {display:none}}
+#live:not(:empty), #changes:not(:empty) {margin:12px 0;overflow-wrap:anywhere}
+#live p {margin:4px 0}
+.delta {white-space:pre-wrap;font-size:13px;border-left:2px solid var(--accent);padding:0 10px;margin-top:6px}
+.diffLink {display:block;text-align:left;color:var(--accent);background:var(--side);margin:5px 0;width:100%}
+#patch {width:min(940px,92vw)}
+#patch pre {white-space:pre;overflow:auto;max-height:60vh;line-height:1.65;tab-size:4}
+#patch .plus {color:var(--accent)}
+#patch .minus {color:light-dark(#bd302b,#ff9890)}
+#patch .hunk {color:light-dark(#2761ac,#89bdff)}
+#actions pre {max-height:40vh;overflow:auto;white-space:pre-wrap}
