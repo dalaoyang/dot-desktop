@@ -359,6 +359,14 @@
         capture = null;
     }
 
+    async function blackMatte(id) {
+        if (!validateCapture(id) || capture.black) return false;
+        capture.black = true;
+        capture.surface.style.setProperty('background-color', 'rgb(0,0,0)', 'important');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return validateCapture(id);
+    }
+
     function validateCapture(id) {
         const c = capture;
         if (!c || c.id !== id || c.path !== location.pathname || !c.surface.matches(':popover-open') ||
@@ -366,7 +374,8 @@
             c.button !== spriteButton(c.source, c.content.getBoundingClientRect())) return false;
         const s = getComputedStyle(c.surface);
         const r = c.surface.getBoundingClientRect();
-        if (s.backgroundColor !== 'rgb(250, 250, 250)' || s.opacity !== '1' ||
+        if (s.backgroundColor !== (c.black ? 'rgb(0, 0, 0)' : 'rgb(250, 250, 250)') ||
+            s.opacity !== '1' || s.mixBlendMode !== 'normal' || s.filter !== 'none' ||
             s.visibility !== 'visible' || s.backgroundSize !== '800% 1100%' ||
             s.backgroundPosition !== '0% 0%' || r.width !== 52 || r.height !== 56 ||
             innerWidth !== c.rect[4] || innerHeight !== c.rect[5] ||
@@ -507,7 +516,7 @@
     }
 
     globalThis.dotDesktopFocus = {
-        avatar, checkAvatar, validateCapture, endCapture, forgetAvatar, whenReady, cancelReady: () => finishReady('cancelled'),
+        avatar, checkAvatar, validateCapture, blackMatte, endCapture, forgetAvatar, whenReady, cancelReady: () => finishReady('cancelled'),
         set,
         status: () => enabled ? report + '\n适配：' + (marked.size ? '已应用' : '保留原网页') : '完整网页模式'
     };

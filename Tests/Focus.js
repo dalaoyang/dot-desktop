@@ -221,6 +221,15 @@ async (install, css) => {
     assert(getComputedStyle(find('[popover]')).backgroundColor === 'rgb(250, 250, 250)', 'opaque background');
     const bridge = window.webkit?.messageHandlers?.fixtureTile;
     if (bridge) assert(await bridge.postMessage(tile.rect), 'WebKit sprite snapshot');
+    assert(!await focus.blackMatte('wrong'), 'another request cannot switch mattes');
+    assert(await focus.blackMatte(tile.id), 'black matte');
+    const surface = find('[popover]');
+    assert(getComputedStyle(surface).backgroundColor === 'rgb(0, 0, 0)', 'opaque second matte');
+    assert(!await focus.blackMatte(tile.id), 'only one switch per frame');
+    surface.style.setProperty('background-color', 'transparent', 'important');
+    assert(!focus.validateCapture(tile.id), 'never allow a transparent web snapshot');
+    surface.style.setProperty('background-color', 'black', 'important');
+    assert(focus.validateCapture(tile.id), 'restore isolated surface');
     url.pathname = '/login';
     assert(!focus.validateCapture(tile.id), 'reject stale capture');
     focus.endCapture(tile.id);
