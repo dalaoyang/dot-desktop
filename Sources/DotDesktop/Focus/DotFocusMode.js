@@ -294,15 +294,29 @@
             [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="alertdialog"], ' +
                 '[data-testid*="approval"], input[type="email"], iframe[src*="challenges.cloudflare.com"]')].some(visible))
             return null;
-        return compoundLayout(null);
+        const branch = compoundLayout(null);
+        if (branch) return branch;
+
+        // Narrow layouts can omit the entire navigation rail. Require one
+        // editor and the precise sprite/control cluster in their shared panel.
+        if ([...document.querySelectorAll(sidebar + ', ' + space + ', ' + plugins)]
+            .some(el => !el.closest(conversation) && visible(el))) return null;
+        const inputs = [...document.querySelectorAll(editor)].filter(el =>
+            visible(el) && !el.closest('dialog, nav, aside, [hidden], [inert], [aria-hidden="true"], ' + conversation));
+        if (inputs.length !== 1) return null;
+        for (let panel = inputs[0].parentElement; panel; panel = panel.parentElement) {
+            if (!panel.querySelector(decoration) || !visible(panel)) continue;
+            const source = avatarSource(panel);
+            if (source?.matches(decoration)) return panel;
+        }
+        return null;
     }
 
     // Match only the known decorative sprite, never inspect the CSS image URL.
     const decoration = 'div[aria-hidden="true"][style*="background-image" i]';
     let capture = null;
     function spriteButton(el, area) {
-        if (!el.style.backgroundImage || el.style.backgroundImage === 'none' ||
-            getComputedStyle(el).backgroundSize !== '800% 1100%' ||
+        if (getComputedStyle(el).backgroundSize !== '800% 1100%' ||
             (el.hasChildNodes() && !(capture?.source === el && el.childNodes.length === 1 &&
                 el.firstChild === capture.surface))) return null;
         const r = el.getBoundingClientRect();
@@ -313,23 +327,27 @@
         const button = hit?.closest('button');
         if (!button || button.disabled || button.querySelector('img, canvas, video, input, iframe')) return null;
         const box = button.getBoundingClientRect();
-        const arrows = [...button.querySelectorAll('svg')].filter(visible);
-        if (arrows.length !== 1 || box.width > 160 || box.height > 144 || box.top < 0 ||
+        // The hit target, chevron and sprite can be three separate siblings.
+        // Never search for the chevron outside their smallest common container.
+        let group = button.parentElement;
+        while (group && !group.contains(el)) group = group.parentElement;
+        if (!group) return null;
+        const bounds = group.getBoundingClientRect();
+        const arrows = [...group.querySelectorAll('svg')].filter(visible);
+        if (arrows.length !== 1 || group.querySelectorAll('button').length !== 1 ||
+            group.querySelectorAll(decoration).length !== 1 ||
+            bounds.width > 160 || bounds.height > 144 || bounds.top < 0 ||
+            box.width > 160 || box.height > 144 || box.top < 0 ||
             Math.abs(box.left + box.width / 2 - area.left - area.width / 2) > area.width * 0.06 ||
             Math.abs(cx - box.left - box.width / 2) > box.width * 0.15) return null;
         const arrow = arrows[0].getBoundingClientRect();
-        if (arrow.width > 24 || arrow.height > 24 || arrow.top < r.bottom - 5) return null;
-        for (let node = button.parentElement; node; node = node.parentElement) {
-            if (!node.contains(el)) continue;
-            const bounds = node.getBoundingClientRect();
-            if (bounds.height > 144) return null;
+        if (arrow.width > 24 || arrow.height > 24 || arrow.top < r.bottom - 5 ||
+            arrow.left < bounds.left || arrow.right > bounds.right || arrow.bottom > bounds.bottom + 1) return null;
+        for (let node = group; node; node = node.parentElement) {
+            const outer = node.getBoundingClientRect();
+            if (outer.height > 144) return null;
             if (['absolute', 'fixed', 'sticky'].includes(getComputedStyle(node).position) &&
-                bounds.top >= 0 && bounds.bottom <= innerHeight / 3 &&
-                node.querySelectorAll(decoration).length === 1 &&
-                [...node.querySelectorAll('button')].filter(b => {
-                    const rect = b.getBoundingClientRect();
-                    return visible(b) && rect.left <= cx && rect.right >= cx;
-                }).length === 1) return button;
+                outer.top >= 0 && outer.bottom <= innerHeight / 3) return button;
         }
         return null;
     }
@@ -362,7 +380,8 @@
     }
 
     async function prepareCapture(source, content, path, version) {
-        if (capture || !HTMLElement.prototype.showPopover) return null;
+        if (capture || !HTMLElement.prototype.showPopover ||
+            !source.style.backgroundImage || source.style.backgroundImage === 'none') return null;
         const button = spriteButton(source, content.getBoundingClientRect());
         if (!button) return null;
         const id = performance.timeOrigin + ':' + ++serial;

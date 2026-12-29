@@ -21,7 +21,7 @@ import DotCore
     #expect(dictionary["version"] as? String == "v1")
     let rect = try #require(dictionary["rect"] as? [NSNumber])
     #expect(rect.count == 6 && rect[2] == 52 && rect[3] == 56)
-    for js in ["return null", "return undefined", "throw new Error('fixture')"] {
+    for js in ["return null", "return undefined", "return [1, 2]", "throw new Error('fixture')"] {
         let missing = await view.avatarValue(js, arguments: [:])
         #expect(missing == nil)
     }

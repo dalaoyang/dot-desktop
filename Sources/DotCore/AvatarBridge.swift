@@ -9,7 +9,8 @@ extension WKWebView {
         await withCheckedContinuation { continuation in
             callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient,
                                 completionHandler: { result in
-                guard let value = try? result.get(), !(value is NSNull) else {
+                guard let value = try? result.get(),
+                      value is String || value is NSNumber || value is [String: Any] else {
                     continuation.resume(returning: nil)
                     return
                 }
