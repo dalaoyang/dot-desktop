@@ -24,6 +24,7 @@ struct Preferences: View {
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }
             Section("窗口") {
+                Toggle("专属对话模式", isOn: $controller.focused)
                 Toggle("窗口置顶", isOn: $controller.pinned)
                 Picker("全局显示或隐藏", selection: $controller.key) {
                     Text("关闭").tag("")
@@ -34,7 +35,7 @@ struct Preferences: View {
                 if controller.conflict { Text("快捷键注册失败，请选择其他组合。").foregroundStyle(.red) }
             }
         }
-        .formStyle(.grouped).frame(width: 430, height: 370)
+        .formStyle(.grouped).frame(width: 430, height: 410)
     }
 
     private func save(_ url: URL?) {

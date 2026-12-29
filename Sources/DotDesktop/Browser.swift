@@ -36,14 +36,19 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     let view: WKWebView
     @Published var loading = false
     @Published var failure: String?
+    private var routeObservation: NSKeyValueObservation?
     private var panels: [ObjectIdentifier: NSWindow] = [:]
 
     override init() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        DotFocusMode.install(in: config.userContentController)
         view = WKWebView(frame: .zero, configuration: config)
         super.init()
         configure(view)
+        routeObservation = view.observe(\.url, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.syncFocus() }
+        }
     }
 
     private func configure(_ web: WKWebView) {
@@ -61,8 +66,12 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         if web === view { loading = true; failure = nil }
     }
 
+    func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) {
+        if web === view { syncFocus() }
+    }
+
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-        if web === view { loading = false }
+        if web === view { loading = false; syncFocus() }
         web.window?.subtitle = web.url?.host ?? ""
         if web.url?.host == home.host { web.window?.subtitle = "" }
     }

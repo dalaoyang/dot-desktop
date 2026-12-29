@@ -15,6 +15,11 @@ private struct ChatCommands: Commands {
     @ObservedObject var controller: Controller
 
     var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Toggle("专属对话模式", isOn: $controller.focused)
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+            Button("检查专属模式…") { controller.page.inspectFocus() }
+        }
         CommandGroup(replacing: .newItem) {
             Button("显示对话") { controller.show() }.keyboardShortcut("1")
             Button("返回 Dot") { controller.page.goHome() }.keyboardShortcut("0")
@@ -29,6 +34,12 @@ private struct ChatCommands: Commands {
 @MainActor
 final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     let page = Browser()
+    @Published var focused = FocusPreference().enabled {
+        didSet {
+            FocusPreference().enabled = focused
+            page.syncFocus()
+        }
+    }
     private var window: NSWindow?
     private let shortcut = Shortcut()
     @Published var name = UserDefaults.standard.string(forKey: "name") ?? "" {
@@ -58,12 +69,13 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let chat = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 760),
+        let chat = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 760),
                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
                             backing: .buffered, defer: false)
         chat.title = displayName(name)
         chat.isReleasedWhenClosed = false
-        chat.contentMinSize = NSSize(width: 480, height: 400)
+        chat.contentMinSize = NSSize(width: 360, height: 480)
+        chat.collectionBehavior.insert(.fullScreenPrimary)
         chat.center()
         chat.setFrameAutosaveName("DotChat")
         chat.level = pinned ? .floating : .normal

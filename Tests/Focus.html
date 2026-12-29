@@ -1,0 +1,19 @@
+<!doctype html>
+<style>
+body { margin: 0 }
+#shell {display:flex}
+#rail {width:120px}
+main {flex:1; margin-left:20px}
+#list {height:100px; overflow:auto}
+article {height:75px}
+</style>
+<div id="shell">
+ <div id="rail"><aside id="stage-slideover-sidebar"><nav></nav></aside></div>
+ <main>
+  <header><button data-testid="open-sidebar-button">X</button><div data-testid="dot-header"><button id="menu">M</button></div></header>
+  <div id="list"><article data-message-author-role="user"></article><article></article><article></article></div>
+  <button data-testid="approval">A</button>
+  <aside id="tools">T</aside><form><button id="attach">+</button><textarea id="prompt-textarea"></textarea><button id="send">S</button></form>
+ </main>
+</div>
+<div role="dialog"><button data-testid="open-sidebar-button" id="dialog">D</button></div>

@@ -2,7 +2,7 @@
 
 面向 macOS 26 和 Apple Silicon 的独立 ChatGPT Dot 网页容器，非 OpenAI 官方客户端。启动时打开 [ChatGPT Dot](https://chatgpt.com/dots)。聊天、历史、流式回复、任务与审批由官方页面提供。应用没有创建 Agent 的逻辑，无需模型密钥、后端或 Chrome 进程。
 
-**真实账号登录仍待验证。** 请先完成下面的登录检查，再决定是否长期使用。如果官方或身份提供商拒绝嵌入式浏览器、出现验证循环或企业 SSO 无法返回，请在「文件」菜单选择「在默认浏览器打开 Dot」，在受支持的浏览器中访问官方页面。浏览器登录不会回传至应用。此时独立容器的登录验收仍未通过。请勿复制 Cookie 或绕过验证。
+**0.2.0 的真实账号布局仍待验证。** 如果官方或身份提供商拒绝嵌入式浏览器、出现验证循环或企业 SSO 无法返回，请在「文件」菜单选择「在默认浏览器打开 Dot」，在受支持的浏览器中访问官方页面。浏览器登录不会回传至应用。此时独立容器的登录验收仍未通过。请勿复制 Cookie 或绕过验证。
 
 ## 安装和首次运行
 
@@ -11,11 +11,27 @@
 3. 确认登录域名，按官方页面提示使用与已有 Dot 相同的账户和工作区。若登录后落在首页，按 ⌘0 回到 Dot。先核对已有历史，避免误建新助手。会话过期时按页面提示重新认证。
 4. ⌘1 唤起窗口，⌘R 重载，⌘, 打开设置。⌘W 关闭窗口后进程保留，点击 Dock 图标再次显示。⌘M 最小化，⌘H 隐藏，⌘Q 退出。默认全局快捷键 ⌃⌥D，可换为 ⌃⌥K、⌃⌥J、⌃⌥Space 或关闭。使用系统热键注册，无需键盘监听。若注册失败请换一组。
 
+## 专属对话模式
+
+默认开启。在「显示 → 专属对话模式」按 ⇧⌘S，或到「设置 → 窗口」切换。关闭即恢复完整网页，可查找历史、项目或账号入口。选项保存在 UserDefaults。切换只改变当前页面的样式，不刷新、不重建 WebView。新窗口初始内容尺寸 520 × 760，最小 360 × 480，沿用 DotChat 窗口记忆。Bundle ID 仍为 `com.github.dalaoyang.dot-desktop`，升级前退出旧实例。
+
+只有主窗口的官方 HTTPS 站点会启用适配。脚本在隔离环境中识别布局，通过 CSS 隐藏已识别的导航，保留官方输入、对话和功能菜单。没有匹配时会看到完整网页或未识别的入口。遇到缺失控件或验证异常，先按 ⇧⌘S 关闭。网页更新、窄屏布局和账号差异都可能影响识别，消息换行和异步加载也可能影响滚动锚点。
+
+### 本机排查与验收
+
+选择「显示 → 检查专属模式…」。只显示路由类别、结构是否匹配及适配状态，不显示实际网址、标识符、账号、正文或凭证。反馈时仅提供这些分类、窗口大小及哪些入口仍可见。不要发送真实页面截图、HTML、完整路径、控制台或网络日志。
+
+以下是 `Sources/DotDesktop/Focus/DotFocusMode.js` 使用的**待实机确认**规则。用已登录账号分别检查入口、已有对话、刷新和前进后退。
+
+- 支持 `/dots`。候选 `/dots/<id>`、`/dots/c/<id>` 和 `/c/<id>` 还要求主区域或页头有 Dot 标识，即 data-testid 为 dot-header、dots-header、dot-conversation 或 dot-menu。普通对话不能只凭 /c/ 路径开启。
+- 核对 `main` 或 `[role=main]` 内的 `#prompt-textarea` 或 composer-text-input，以及独立左栏的 `#stage-slideover-sidebar`、`#stage-sidebar-tiny-bar`、sidebar 或 left-sidebar。核对页头 open-sidebar-button、close-sidebar-button、chatgpt-logo 等控件是否与 Dot 菜单分离。未知路由或布局需更新规则及离线测试。
+- 分别在 360、520 和宽屏下检查侧栏占位、Dot 头像与菜单、设置、语音、附件和发送按钮。在历史中间保留一份未发送草稿，反复切换检查位置、选择复制及右侧面板，重启检查模式记忆。还需核对流式消息、图片、Markdown、工具和审批、登录验证、异常提示及下方 MVP 清单。
+
 ## 个性化
 
 设置里的名称修改窗口标题，留空恢复 Dot Desktop。导入 PNG 或 ICNS 后可预览，应用通过 NSApplication 更新运行中的 Dock 图标。退出后的固定图标、Finder 图标和系统缓存可能仍显示默认图标。恢复默认会删除应用保存的图标副本。
 
-Dock 名称由 macOS 结合应用包名称和元数据决定。要使用自己的名称，运行 `DOT_NAME="Kaka" Scripts/build.sh`。脚本会在签名前设置包名、CFBundleName 和 CFBundleDisplayName。退出旧实例，安装新包并重新启动，必要时移除旧的 Dock 固定项再固定新版。保留同一 Bundle ID，请只安装一个版本。窗口标题可在设置中单独指定。运行时不修改已签名的包。
+Dock 名称由 macOS 结合应用包名称和元数据决定。要使用自己的名称，运行 `DOT_NAME="My Dot" Scripts/build.sh`。脚本会在签名前设置包名、CFBundleName 和 CFBundleDisplayName。退出旧实例，安装新包并重新启动，必要时移除旧的 Dock 固定项再固定新版。保留同一 Bundle ID，请只安装一个版本。窗口标题可在设置中单独指定。运行时不修改已签名的包。
 
 ## 开发和验证
 
@@ -24,6 +40,7 @@ Dock 名称由 macOS 结合应用包名称和元数据决定。要使用自己�
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
 swift test --jobs 2
+swift Scripts/FocusTests.swift
 Scripts/build.sh
 ditto -x -k "dist/Dot Desktop.app.zip" dist/local
 open "dist/local/Dot Desktop.app"
@@ -36,7 +53,7 @@ open "dist/local/Dot Desktop.app"
 - `Sources/DotCore` 定义名称规则和顶层导航策略。官方域名及部分身份提供商在应用内打开，其他 HTTP(S) 链接交给默认浏览器，自动跳转会要求确认。未列出的企业登录或外部附件地址可能转到浏览器。自定义协议默认阻止。
 - 偏好保存在 UserDefaults，图标保存在用户 Application Support 下。此版本未启用 App Sandbox。项目不记录网页内容、授权令牌或附件，不向 CI 传递个人资料。勿提交本机网站数据、截图或真实对话日志。
 
-Codex Cloud 在 Linux 上可用 Swift 6.2 执行 `swift test --jobs 2` 和 `swiftc -parse Sources/DotDesktop/*.swift`。前者仅测试可移植逻辑，后者仅检查语法。推送后在 macos-26 上依次运行 Swift 测试、arm64 Release 打包、签名与归档检查和启动检查。启动检查仅在干净的 CI 机器运行，解压后启动进程并检查六秒后仍存活，不输入账户信息。工作流摘要记录提交和结果。仅构建与检查成功后上传压缩包。
+Codex Cloud 在 Linux 上可用 Swift 6.2 执行 `swift test --jobs 2` 和 `swiftc -parse Sources/DotDesktop/*.swift`。前者仅测试可移植逻辑，后者仅检查语法。推送后在 macos-26 上依次运行 Swift 测试、临时 WKWebView 离线模拟 DOM 测试（不访问真实网站）、arm64 Release 打包、签名与归档检查和启动检查。启动检查仅在干净的 CI 机器运行，解压后启动进程并检查六秒后仍存活，不输入账户信息。工作流摘要记录提交和结果。仅构建与检查成功后上传压缩包。
 
 ## 分阶段验收记录
 

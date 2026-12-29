@@ -27,6 +27,7 @@ jobs:
           xcodebuild -version
           swift --version
       - run: swift test --jobs 2
+      - run: swift Scripts/FocusTests.swift
       - run: Scripts/build.sh
       - if: runner.arch == 'ARM64'
         run: Scripts/smoke.sh

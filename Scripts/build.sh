@@ -14,6 +14,7 @@ app="$stage/$name.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp "$bin/DotDesktop" "$app/Contents/MacOS/"
 cp Resources/Info.plist "$app/Contents/"
+cp -R Sources/DotDesktop/Focus "$app/Contents/Resources/"
 for key in CFBundleName CFBundleDisplayName; do
     plutil -replace "$key" -string "$name" "$app/Contents/Info.plist"
 done
@@ -26,3 +27,11 @@ codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ditto -c -k --keepParent "$app" "dist/$name.app.zip"
 echo "$app"
+check=$(mktemp -d "$PWD/dist/verify.XXXXXX")
+ditto -x -k "dist/$name.app.zip" "$check"
+unpacked="$check/$name.app"
+codesign --verify --strict "$unpacked"
+test "$(lipo -archs "$unpacked/Contents/MacOS/DotDesktop")" = arm64
+for resource in DotFocusMode.js DotFocusMode.css; do
+    cmp "Sources/DotDesktop/Focus/$resource" "$unpacked/Contents/Resources/Focus/$resource"
+done

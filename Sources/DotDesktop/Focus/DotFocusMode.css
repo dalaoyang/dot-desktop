@@ -1,0 +1,16 @@
+[data-dot-desktop="hide"] { display: none !important; }
+[data-dot-desktop="content"] {
+    flex: 1 1 auto !important;
+    min-inline-size: 0 !important;
+    max-inline-size: none !important;
+    inline-size: auto !important;
+    margin-inline-start: 0 !important;
+    inset-inline-start: auto !important;
+}
+[data-dot-desktop="grid"] {
+    grid-template-columns: 0 minmax(0, 1fr) !important;
+    column-gap: 0 !important;
+}
+[data-dot-desktop="grid"] > [data-dot-desktop="content"] {
+    grid-column: 2 !important;
+}

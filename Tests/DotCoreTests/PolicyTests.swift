@@ -29,3 +29,15 @@ func blocked(value: String) {
     #expect(displayName("  助手  ") == "助手")
     #expect(displayName(String(repeating: "a", count: 41)).count == 40)
 }
+
+@Test func focusPreference() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let preference = FocusPreference(defaults)
+    #expect(preference.enabled)
+    for value in [false, true] {
+        preference.enabled = value
+        #expect(FocusPreference(defaults).enabled == value)
+    }
+}
