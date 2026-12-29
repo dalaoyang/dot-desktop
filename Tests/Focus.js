@@ -159,5 +159,49 @@ async (install, css) => {
     assert(!focus.avatar(), 'no message capture');
     focus.set(false);
     assert(!active && !document.adoptedStyleSheets.length, 'release loading styles');
+    // An early shell or even an editor at an intermediate URL is not ready.
+    url.pathname = '/dots';
+    focus.set(true);
+    let result = null;
+    const ready = focus.whenReady().then(value => { result = value; });
+    await tick();
+    assert(!result, 'entry stays covered');
+    url.pathname = '/dots/home';
+    focus.set(true);
+    await tick();
+    assert(!result, 'home stays covered');
+    url.pathname = path;
+    chat.innerHTML = '<div role="progressbar"></div>';
+    focus.set(true);
+    await tick();
+    assert(!result, 'loading layout is not ready');
+    nav.remove();
+    chat.innerHTML = '<button>M</button><textarea></textarea>';
+    await tick();
+    assert(!result, 'composer alone cannot reveal');
+    shell.prepend(nav);
+    await tick();
+    assert(!result, 'wait for stable layout');
+    chat.replaceChild(document.createElement('textarea'), chat.lastElementChild);
+    await tick();
+    assert(!result, 'restart after remount');
+    await ready;
+    assert(result === 'ready' && !nav.offsetWidth, 'hidden and stable');
+    for (const markup of ['<input type="password">', '<div role="dialog">D</div>',
+        '<div role="alert">E</div>', '<button data-testid="approval">A</button>']) {
+        const wait = focus.whenReady();
+        chat.insertAdjacentHTML('beforeend', markup);
+        assert(await wait === 'bypass', 'allow interaction');
+        chat.lastElementChild.remove();
+    }
+    url.pathname = '/auth/login';
+    assert(await focus.whenReady() === 'bypass', 'login navigation');
+    url.pathname = '/dots';
+    const cancelled = focus.whenReady();
+    focus.cancelReady();
+    assert(await cancelled === 'cancelled', 'deadline cleanup');
+    const switched = focus.whenReady();
+    focus.set(false);
+    assert(await switched === 'bypass' && !active, 'full mode escape');
     return 'PASS';
 }

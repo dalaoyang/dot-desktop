@@ -191,11 +191,82 @@
         }
     }
 
+    // One native request per committed document. No page data crosses the bridge.
+    let pending = null;
+    function finishReady(state) {
+        if (!pending) return;
+        const request = pending;
+        pending = null;
+        cancelAnimationFrame(request.frame);
+        document.removeEventListener('DOMContentLoaded', schedule);
+        request.resolve(state);
+    }
+
+    function whenReady() {
+        finishReady('cancelled');
+        return new Promise(resolve => {
+            pending = { resolve, frame: 0, samples: 0 };
+            document.addEventListener('DOMContentLoaded', schedule, { once: true });
+            update();
+        });
+    }
+
+    function visible(el) {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 1 && rect.height > 1 && getComputedStyle(el).visibility === 'visible';
+    }
+
+    function checkReadiness() {
+        const request = pending;
+        if (!request) return;
+        const path = location.pathname;
+        const entry = /^\/dots(?:\/home)?\/?$/.test(path);
+        const action = verification + ', dialog[open], [role="dialog"], [role="alertdialog"], [role="alert"], ' +
+            'input[type="email"], input[autocomplete="username"], iframe[src*="challenges.cloudflare.com"], ' +
+            'form[action*="login"], [data-testid*="approval"], [data-testid*="onboarding"]';
+        if (!enabled || (!entry && !compoundPath.test(path)) ||
+            [...document.querySelectorAll(action)].some(visible)) return finishReady('bypass');
+
+        // A collapsed loading shell at /dots or /dots/home is never sufficient.
+        const content = [...marked].find(([, kind]) => kind === 'content')?.[0];
+        const input = content && [...content.querySelectorAll(editor)].find(el =>
+            visible(el) && !el.closest('[hidden], [inert], [aria-hidden="true"], ' + conversation));
+        const rail = content && [...marked].find(([el, kind]) =>
+            kind === 'hide' && el.parentElement === content.parentElement &&
+            el.querySelector(space) && el.querySelector(plugins))?.[0];
+        if (entry || document.readyState === 'loading' || !input || !rail ||
+            rail.getClientRects().length || !visible(content) ||
+            [...document.querySelectorAll(sidebar + ', ' + space + ', ' + plugins)].some(el =>
+                !content.contains(el) && visible(el))) {
+            request.samples = 0;
+            return;
+        }
+        // Compare the same nodes and geometry across painted frames. A React
+        // remount or animated sidebar restarts sampling without a fixed sleep.
+        if (!request.frame) request.frame = requestAnimationFrame(() => {
+            request.frame = 0;
+            if (pending !== request) return;
+            if (!content.isConnected || !input.isConnected || !rail.isConnected ||
+                location.pathname !== path || rail.getClientRects().length || !visible(input)) {
+                request.samples = 0;
+                return update();
+            }
+            const { x, width, height } = content.getBoundingClientRect();
+            const geometry = [x, width, height, input.getBoundingClientRect().width].join(',');
+            if (request.content === content && request.input === input && request.rail === rail &&
+                request.geometry === geometry) request.samples++;
+            else Object.assign(request, { content, input, rail, geometry, samples: 1 });
+            if (request.samples >= 3 && !frame) finishReady('ready');
+            else update();
+        });
+    }
+
     function update() {
         cancelAnimationFrame(frame);
         frame = 0;
         try { apply(enabled ? layout() : new Map()); }
         catch { report = '结构不兼容'; apply(new Map()); }
+        checkReadiness();
     }
 
     function set(value) {
@@ -251,7 +322,7 @@
     }
 
     globalThis.dotDesktopFocus = {
-        avatar,
+        avatar, whenReady, cancelReady: () => finishReady('cancelled'),
         set,
         status: () => enabled ? report + '\n适配：' + (marked.size ? '已应用' : '保留原网页') : '完整网页模式'
     };

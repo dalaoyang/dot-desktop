@@ -21,6 +21,7 @@ enum DotFocusMode {
 extension Browser {
     func syncFocus() {
         let enabled = FocusPreference().enabled
+        if !enabled { reveal() }
         view.evaluateJavaScript("globalThis.dotDesktopFocus?.set(\(enabled))",
                                 in: nil, in: .defaultClient, completionHandler: nil)
     }

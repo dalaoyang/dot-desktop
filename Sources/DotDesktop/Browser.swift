@@ -8,7 +8,11 @@ struct Chat: View {
     var body: some View {
         ZStack(alignment: .top) {
             WebContent(view: page.view)
-            if page.loading { ProgressView().controlSize(.small).padding(8) }
+                .allowsHitTesting(!page.cover.visible)
+                .accessibilityHidden(page.cover.visible)
+            if page.cover.visible {
+                LaunchScreen(reveal: page.reveal)
+            } else if page.loading { ProgressView().controlSize(.small).padding(8) }
             if let message = page.failure {
                 ContentUnavailableView {
                     Label("无法加载页面", systemImage: "network.slash")
@@ -25,6 +29,28 @@ struct Chat: View {
     }
 }
 
+private struct LaunchScreen: View {
+    @Environment(\.colorScheme) private var scheme
+    let reveal: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color(white: scheme == .dark ? 0.105 : 0.98)
+            VStack(spacing: 16) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable().scaledToFit().frame(width: 94, height: 94)
+                ProgressView().controlSize(.small)
+            }
+            VStack {
+                Spacer()
+                Button("显示网页", action: reveal).buttonStyle(.link).padding(.bottom, 20)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct WebContent: NSViewRepresentable {
     let view: WKWebView
     func makeNSView(context: Context) -> WKWebView { view }
@@ -34,6 +60,8 @@ private struct WebContent: NSViewRepresentable {
 @MainActor
 final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let view: WKWebView
+    @Published private(set) var cover = LaunchCover(focused: FocusPreference().enabled)
+    private var deadline: Task<Void, Never>?
     @Published var loading = false
     @Published var failure: String?
     private var routeObservation: NSKeyValueObservation?
@@ -57,21 +85,78 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         web.allowsBackForwardNavigationGestures = true
     }
 
-    func goHome() { view.load(URLRequest(url: home)) }
+    private func prepare(_ url: URL?) {
+        deadline?.cancel()
+        cover = LaunchCover(focused: FocusPreference().enabled && LaunchCover.supports(url))
+        guard let id = cover.load else { return }
+        deadline = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            guard let self, self.cover.load == id else { return }
+            self.cover.expire(load: id)
+            self.cancelReadiness()
+        }
+    }
+
+    private func cancelReadiness() {
+        view.evaluateJavaScript("globalThis.dotDesktopFocus?.cancelReady()",
+                                in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    func reveal() {
+        guard cover.visible else { return }
+        deadline?.cancel()
+        cover.dismiss()
+        cancelReadiness()
+    }
+
+    func goHome() {
+        prepare(home)
+        view.load(URLRequest(url: home))
+    }
+
     func retry() {
-        if view.url == nil { goHome() } else { view.reload() }
+        guard let url = view.url else { return goHome() }
+        prepare(url)
+        view.reload()
     }
 
     func webView(_ web: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if web === view { loading = true; failure = nil }
+        if web === view {
+            loading = true
+            failure = nil
+            if cover.visible { cover.invalidateDocument() }
+        }
     }
 
     func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) {
-        if web === view { syncFocus() }
+        guard web === view else { return }
+        syncFocus()
+        guard cover.visible else { return }
+        cover.commit(web.url)
+        guard cover.visible else { deadline?.cancel(); return }
+        awaitLayout()
+    }
+
+    private func awaitLayout() {
+        guard let id = cover.document else { return }
+        view.callAsyncJavaScript("return await globalThis.dotDesktopFocus?.whenReady()",
+                                arguments: [:], in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, self.cover.document == id,
+                  let state = try? result.get() as? String,
+                  state == "ready" || state == "bypass" else { return }
+            self.deadline?.cancel()
+            self.cover.reveal(document: id)
+        }
     }
 
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-        if web === view { loading = false; syncFocus() }
+        if web === view {
+            loading = false
+            syncFocus()
+            // Injection may not have finished at didCommit. This replaces any
+            // pending check, without extending the deadline or revealing early.
+            awaitLayout()
+        }
         web.window?.subtitle = web.url?.host ?? ""
         if web.url?.host == home.host { web.window?.subtitle = "" }
     }
@@ -82,7 +167,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         if reason.domain == NSURLErrorDomain && reason.code == NSURLErrorCancelled { return }
         // WebKit interrupts the pending navigation when a download takes over.
         if reason.domain == "WebKitErrorDomain" && reason.code == 102 { return }
-        if web === view { failure = reason.localizedDescription }
+        if web === view { reveal(); failure = reason.localizedDescription }
         else { NSAlert(error: error).runModal() }
     }
 
@@ -95,7 +180,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
-        if web === view { loading = false; failure = "网页进程已退出，请重新加载。" }
+        if web === view { reveal(); loading = false; failure = "网页进程已退出，请重新加载。" }
         else { web.window?.close() }
     }
 
@@ -103,6 +188,10 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if action.targetFrame?.isMainFrame == false { return decisionHandler(.allow) }
         guard let url = action.request.url else { return decisionHandler(.cancel) }
+        if web === view, action.targetFrame?.isMainFrame == true,
+           action.navigationType == .reload, !cover.visible {
+            prepare(url)
+        }
         switch Route.destination(url) {
         case .embedded:
             decisionHandler(action.shouldPerformDownload ? .download : .allow)
