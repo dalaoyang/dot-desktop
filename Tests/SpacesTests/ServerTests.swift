@@ -44,12 +44,17 @@ private final class Session {
     }
 
     func wait(_ condition: String) async throws {
+        print("Fixture waiting for: " + condition)
         for _ in 0..<250 {
             if !client.page.isLoading,
                let match = try? await client.page.evaluateJavaScript(condition) as? Bool, match { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw NSError(domain: "SpacesTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "未满足条件 " + condition])
+        let ui = try? await client.page.evaluateJavaScript("""
+            ['#state','#live','article','output'].map(k=>document.querySelector(k)?.textContent).join(' | ')
+            """)
+        XCTFail("Offline fixture timeout: " + condition + " · " + (ui as? String ?? "page unavailable"))
+        throw CocoaError(.fileReadUnknown)
     }
 
     func task() throws -> [String: Any]? {
@@ -69,7 +74,8 @@ final class ServerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Fixtures/app-server.py")
-        let session = try Session(project: project, executable: fixture, draft: "first")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: fixture.path))
+        let session = try Session(project: project.resolvingSymlinksInPath(), executable: fixture, draft: "first")
         defer { session.stop() }
         try await session.wait("!!window.receive && !document.querySelector('main').inert")
         try await session.evaluate("document.querySelector('#composer .primary').click()")

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import WebKit
 
 @MainActor
@@ -140,8 +141,7 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let manager = FileManager.default
         var isFolder: ObjCBool = false
         guard directory.hasPrefix("/"), manager.fileExists(atPath: directory, isDirectory: &isFolder),
-              isFolder.boolValue, manager.isReadableFile(atPath: directory),
-              manager.isExecutableFile(atPath: directory) else {
+              isFolder.boolValue, manager.isReadableFile(atPath: directory) else {
             emit("error", "project", key)
             return
         }
@@ -164,8 +164,16 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         DispatchQueue.global(qos: .utility).async {
             var buffer = Data()
             let reader = output.fileHandleForReading
-            while let bytes = try? reader.read(upToCount: 65536), !bytes.isEmpty {
-                buffer.append(bytes)
+            // Read whatever is available. A peer may wait for our response
+            // after a single short line without closing its stdout.
+            var bytes = [UInt8](repeating: 0, count: 65536)
+            while true {
+                let count = bytes.withUnsafeMutableBytes { raw in
+                    Darwin.read(reader.fileDescriptor, raw.baseAddress!, raw.count)
+                }
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { break }
+                buffer.append(contentsOf: bytes.prefix(count))
                 while let end = buffer.firstIndex(of: 10) {
                     let line = String(decoding: buffer[..<end], as: UTF8.self)
                     buffer.removeSubrange(...end)
