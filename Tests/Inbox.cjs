@@ -51,17 +51,17 @@ async function test(browser) {
     await click(".entry");
     await click("#actions .primary");
     await count(5);
-    await click("#close");
+    if(await page.isVisible("#close")) await click("#close");
     await page.reload();
     await count(5);
     assert.ok(await page.isVisible("#queue"));
     await click(".entry.blocked");
     await click("#actions .primary");
     await count(4);
-    await click("#next");
+
     await click("#source");
     assert.equal(await page.textContent("#workspace h1"),"个人事务");
-    await click("#close");
+    if(await page.isVisible("#close")) await click("#close");
 
     await page.addInitScript(()=>{
         window.messages=[];
@@ -78,7 +78,7 @@ async function test(browser) {
             await click(".task");
         }
         await click('#actions button:has-text("要求修改")');
-        await page.locator("#reply input").pressSequentially("test");
+        await page.locator("#reply textarea").pressSequentially("test");
         await click("#reply button");
         const {key,value} = await last("start");
         assert.equal(value,"/tmp/"+name);
@@ -95,7 +95,7 @@ async function test(browser) {
         await line({method:"turn/completed",params:{threadId,turn:{id:"old",status:"completed"}}});
         await event("turn/started",{turn:{id:turn}});
         await line({id:3,result:{turn:{id:turn}}});
-        await click("#close");
+        if(await page.isVisible("#close")) await click("#close");
         return {
             key,event,
             approve:id=>event("item/commandExecution/requestApproval",{command:"test "+name},id),
@@ -104,7 +104,7 @@ async function test(browser) {
     }
     const a = await launch("A","1");
     const b = await launch("B","1");
-    await click("#inbox");
+    await emit("navigate","inbox");
     await count(0);
     await a.approve(0);
     await a.approve(0);
@@ -118,12 +118,12 @@ async function test(browser) {
     assert.equal((await last("send")).key,a.key);
     await a.approve(0);
     await count(1);
-    await click("#next");
+
     assert.match(await page.textContent("#actions pre"),/test B/);
     await click("#actions button:first-of-type");
     assert.deepEqual(JSON.parse((await last("send")).value),{id:0,result:{decision:"decline"}});
     assert.equal((await last("send")).key,b.key);
-    await click("#close");
+    if(await page.isVisible("#close")) await click("#close");
     await count(0);
     for (const r of [a,b]) {
         await r.event("item/completed",{item:{type:"agentMessage",id:"msg",text:"结果"}});
@@ -135,7 +135,7 @@ async function test(browser) {
     assert.match(await page.textContent("article"),/结果/);
     await click("#actions .primary");
     await count(1);
-    await click("#next");
+
     const retry = await launch("A","2",true);
     await emit("error","old transport",a.key);
     await a.done();

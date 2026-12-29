@@ -13,13 +13,19 @@ final class SpacesTests: XCTestCase {
         let store = directory.appending(path: "v1.json")
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let first = SpacesWindow(storageURL: store)
-        first.show()
+        let first = Workspace(storageURL: store)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 760),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = first.page
+        window.makeKeyAndOrderFront(nil)
+        var badge = 0
+        first.badgeChanged = { badge = $0 }
         defer { first.page.window?.orderOut(nil) }
         try await waitForLoad(first.page)
         let result = try await first.page.evaluateJavaScript("""
             (() => {
                 document.querySelector('#demo').click();
+                document.querySelector('#views button:last-child').click();
                 const count = document.querySelectorAll('.column').length;
                 document.querySelector('.task.review').click();
                 document.querySelector('#actions .primary').click();
@@ -37,7 +43,7 @@ final class SpacesTests: XCTestCase {
         XCTAssertEqual(result as? Bool, true)
         var persisted = false
         for _ in 0..<100 {
-            if let json = try? String(contentsOf: store, encoding: .utf8),
+            if badge == 2, let json = try? String(contentsOf: store, encoding: .utf8),
                json.contains("模拟 · 测试通过"), json.contains("accepted") {
                 persisted = true
                 break
@@ -45,8 +51,9 @@ final class SpacesTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(persisted)
-        let second = SpacesWindow(storageURL: store)
-        second.show()
+        XCTAssertEqual(badge, 2)
+        let second = Workspace(storageURL: store)
+        window.contentView = second.page
         defer { second.page.window?.orderOut(nil) }
         try await waitForLoad(second.page)
         let restored = try await second.page.evaluateJavaScript("""
@@ -56,7 +63,8 @@ final class SpacesTests: XCTestCase {
                     document.querySelectorAll('.entry.blocked').length === 1;
                 document.querySelector('nav button').click();
                 return restored && document.querySelector('#mode').textContent.includes('合成示例') &&
-                    document.querySelectorAll('.task.done').length === 2 &&
+                    document.querySelectorAll('.task.done').length === 1 &&
+                    document.querySelectorAll('.task.accepted').length === 1 &&
                     document.querySelectorAll('.task.review').length === 0;
             })()
             """)

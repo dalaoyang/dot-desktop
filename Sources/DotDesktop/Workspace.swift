@@ -2,10 +2,12 @@ import AppKit
 import WebKit
 
 @MainActor
-final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-    private let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1130, height: 740),
-                                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                                 backing: .buffered, defer: false)
+final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    var badgeChanged: ((Int) -> Void)?
+    var routeChanged: ((String) -> Void)?
+    private var ready = false
+    private var pending: String?
+    private var route = "spaces"
     let page: WKWebView
     private let index: URL?
     private let store: URL
@@ -26,18 +28,13 @@ final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         super.init()
         page.configuration.userContentController.add(self, name: "spaces")
         page.navigationDelegate = self
-        panel.title = "工作空间"
-        panel.isReleasedWhenClosed = false
-        panel.contentMinSize = NSSize(width: 890, height: 540)
-        panel.contentView = page
-        panel.center()
-        panel.setFrameAutosaveName("DotSpaces")
         load()
     }
 
-    func show() {
-        panel.deminiaturize(nil)
-        panel.makeKeyAndOrderFront(nil)
+    func navigate(_ action: String) {
+        if action == "spaces" || action == "inbox" { route = action }
+        guard ready else { pending = action; return }
+        emit("navigate", action)
     }
 
     private func load() {
@@ -51,6 +48,8 @@ final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        ready = false
+        pending = route
         Self.stopRunningTasks()
         load()
     }
@@ -73,6 +72,14 @@ final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         let value = body["value"] as? String ?? ""
         do {
             switch op {
+            case "ready":
+                ready = true
+                if let action = pending { pending = nil; navigate(action) }
+            case "badge":
+                if let count = Int(value), count >= 0 { badgeChanged?(count) }
+            case "route" where value == "spaces" || value == "inbox":
+                route = value
+                routeChanged?(value)
             case "load":
                 let data = FileManager.default.fileExists(atPath: store.path) ? try Data(contentsOf: store) : nil
                 if let data {
@@ -89,6 +96,7 @@ final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
                                                         attributes: [.posixPermissions: 0o700])
                 try Data(value.utf8).write(to: store, options: .atomic)
             case "folder", "doc":
+                guard let panel = page.window else { return }
                 let picker = NSOpenPanel()
                 picker.canChooseDirectories = op == "folder"
                 picker.canChooseFiles = op == "doc"
