@@ -15,7 +15,10 @@
     sheet.replaceSync(css);
     let enabled = false, frame = 0, marked = new Map(), report = "等待页面";
     const events = ['resize', 'popstate', 'pageshow', 'hashchange'];
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver(records => {
+        // Streaming text and Markdown changes inside a turn cannot replace the shell.
+        if (records.some(record => !record.target.closest?.('[data-message-author-role]'))) schedule();
+    });
 
     function schedule() {
         if (enabled && !frame) frame = requestAnimationFrame(update);
@@ -64,7 +67,7 @@
         const flag = value => value ? '是' : '否';
         report += '\n主区域：' + flag(main) + '　输入框：' + flag(input) +
             '\nDot 标识：' + flag(identity) + '　侧栏：' + flag(side.length);
-        if (!input || (!entry && !identity) || !input.getClientRects().length || input.closest('[hidden], [inert], [role="dialog"]')) return next;
+        if (!input || (!entry && !identity?.getClientRects().length) || !input.getClientRects().length || input.closest('[hidden], [inert], [role="dialog"]')) return next;
 
         for (const el of side) {
             if (el.closest('dialog, [role="dialog"]') || el.querySelector(protectedUI)) continue;
@@ -75,13 +78,15 @@
             if (!shell || rail.contains(main) || rail.querySelector(protectedUI)) continue;
             // Never collapse a wrapper shared with a different panel or banner.
             let branch = el;
-            while (branch !== rail && branch.parentElement.children.length === 1) branch = branch.parentElement;
+            while (branch !== rail && [...branch.parentElement.children].every(
+                sibling => sibling === branch || sibling.matches(sidebar)
+            )) branch = branch.parentElement;
             if (branch !== rail) continue;
             const content = [...shell.children].find(child => child.contains(main));
             if (!content || !(rail.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
             const display = getComputedStyle(shell).display;
             if (display.includes('grid')) {
-                if (shell.children.length !== 2) continue;
+                if (shell.children.length !== 2 || !getComputedStyle(shell).gridTemplateColumns.match(/^[\d.]+px [\d.]+px$/)) continue;
                 next.set(shell, 'grid');
             }
             next.set(el, 'hide');

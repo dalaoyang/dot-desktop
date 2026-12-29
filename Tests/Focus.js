@@ -2,7 +2,7 @@ async (install, css) => {
     const assert = (value, label) => { if (!value) throw Error(label); };
     const find = s => document.querySelector(s);
     const visible = s => !!find(s).getClientRects().length;
-    const tick = () => new Promise(resolve => setTimeout(resolve, 40));
+    const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     // Simulate WKWebView URL observation with an offline location object.
     const url = new URL('https://chatgpt.com/dots');
     let active = 0;
@@ -45,6 +45,15 @@ async (install, css) => {
     url.pathname = '/dots';
     find('#shell').style.cssText = 'display:grid;grid-template-columns:120px 1fr;gap:12px';
     focus.set(true);
+    check();
+    find('#rail').insertAdjacentHTML('beforeend', '<aside id="stage-sidebar-tiny-bar"></aside>');
+    await tick();
+    check();
+    find('#rail').insertAdjacentHTML('beforeend', '<div id="unrelated">T</div>');
+    await tick();
+    assert(visible('#unrelated') && visible('#rail'), 'unknown wrapper');
+    find('#unrelated').remove();
+    await tick();
     check();
     const rail = find('#rail');
     rail.remove();
