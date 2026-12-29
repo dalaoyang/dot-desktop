@@ -1,4 +1,4 @@
-(location, css) => {
+(location, css, initial = false) => {
     if (location.origin !== "https://chatgpt.com" || globalThis.dotDesktopFocus) return;
 
     const attr = "data-dot-desktop";
@@ -16,6 +16,8 @@
         ['a[href="' + url + '"]', 'a[href="' + url + '/"]', 'a[href^="' + url + '?"]']).join(',');
     const space = navLink('/space'), plugins = navLink('/plugins');
     const verification = 'input[type="password"], input[autocomplete="one-time-code"], #challenge-form, [data-testid="login-button"], [data-testid="signup-button"], [data-testid="error-page"], [data-testid="auth-modal"]';
+    const compoundPath = /^\/dots\/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}~[a-f\d]{32}\/?$/i;
+    const unsafe = [protectedUI, editor, conversation].join(',');
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
     let enabled = false, frame = 0, marked = new Map(), report = "等待页面";
@@ -81,7 +83,6 @@
                 for (let rail = content.previousElementSibling; rail; rail = rail.previousElementSibling) {
                     if (!rail.querySelector(space) || !rail.querySelector(plugins)) continue;
                     pair = true;
-                    const unsafe = [protectedUI, editor, conversation].join(',');
                     if (rail.matches(unsafe) || rail.querySelector(unsafe) ||
                         rail.querySelectorAll('button, [role="button"]').length < 2) {
                         guarded = true;
@@ -100,10 +101,41 @@
         if (collapse(next, rail, content)) hideControls(next, content);
     }
 
+    // During /dots → /dots/home → conversation the composer mounts last.
+    // Only collapse an unambiguous full-window two-column shell before it exists.
+    function loadingLayout(next) {
+        if (document.querySelector('dialog, [role="dialog"], [role="alert"], input[type="email"]')) return;
+        if ([...document.querySelectorAll(editor)].some(el => el.getClientRects().length)) return;
+        const candidates = new Map();
+        for (const link of document.querySelectorAll(space)) {
+            for (let rail = link.parentElement; rail?.parentElement; rail = rail.parentElement) {
+                const shell = rail.parentElement;
+                const content = rail.nextElementSibling;
+                if (!content || shell.children.length !== 2 || rail.closest(conversation) || !rail.querySelector(plugins) ||
+                    rail.querySelectorAll('button, [role="button"]').length < 2 ||
+                    rail.matches(unsafe) || rail.querySelector(unsafe)) continue;
+                const style = getComputedStyle(shell);
+                if (!(style.display.includes('grid') ||
+                    (style.display.includes('flex') && style.flexDirection === 'row'))) continue;
+                if (shell.clientWidth < innerWidth * 0.8 || shell.clientHeight < innerHeight * 0.7) continue;
+                candidates.set(rail, content);
+            }
+        }
+        if (candidates.size === 1) {
+            const [[rail, content]] = candidates;
+            if (collapse(next, rail, content)) report += '\n加载阶段已隐藏导航';
+        }
+    }
+
     function layout() {
         const next = new Map();
         const path = location.pathname;
-        const compound = /^\/dots\/[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}~[a-f\d]{32}\/?$/i.test(path);
+        const compound = compoundPath.test(path);
+        if ((compound || /^\/dots(?:\/home)?\/?$/.test(path)) && !document.querySelector(verification)) {
+            report = '路由：Dot 加载中';
+            loadingLayout(next);
+            if (next.size) return next;
+        }
         if (compound) {
             report = '路由：Dot 复合对话';
             if (document.querySelector(verification)) report += '\n验证或异常页面';
@@ -181,8 +213,47 @@
         update();
     }
 
+    // Explicit native command only. Never fetch a URL or rasterize the page.
+    function avatar() {
+        if (!compoundPath.test(location.pathname) || document.querySelector(verification)) return null;
+        const exclude = conversation + ', dialog, [role="dialog"], form, aside, nav, [contenteditable], [aria-hidden="true"]';
+        const images = [...document.querySelectorAll('img, canvas')].filter(el => {
+            if (el.closest(exclude) || getComputedStyle(el).visibility !== 'visible') return false;
+            const rect = el.getBoundingClientRect();
+            if (!rect.width || !rect.height || rect.top < 0 || rect.bottom > innerHeight * 0.25 ||
+                Math.abs(rect.left + rect.width / 2 - innerWidth / 2) > innerWidth * 0.10) return false;
+            let header = false;
+            for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (/auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return false;
+                if (node.matches('header, [role="banner"], ' + dot) ||
+                    ['fixed', 'sticky', 'absolute'].includes(style.position)) {
+                    const bounds = node.getBoundingClientRect();
+                    if (bounds.top >= 0 && bounds.bottom <= innerHeight / 3 &&
+                        (node.matches('button, [role="button"]') || node.querySelector('button, [role="button"]'))) header = true;
+                }
+            }
+            return header;
+        });
+        if (images.length !== 1) return null;
+        const source = images[0];
+        const width = source.naturalWidth || source.width, height = source.naturalHeight || source.height;
+        if (!width || !height) return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 512;
+        const scale = 512 / Math.max(width, height);
+        try {
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(source, (512 - width * scale) / 2, (512 - height * scale) / 2, width * scale, height * scale);
+            if (!ctx.getImageData(0, 0, 512, 512).data.some((v, i) => i % 4 === 3 && v)) return null;
+            return canvas.toDataURL('image/png').split(',')[1];
+        } catch { return null; }
+    }
+
     globalThis.dotDesktopFocus = {
+        avatar,
         set,
         status: () => enabled ? report + '\n适配：' + (marked.size ? '已应用' : '保留原网页') : '完整网页模式'
     };
+    if (initial && !window.opener) set(true);
 }

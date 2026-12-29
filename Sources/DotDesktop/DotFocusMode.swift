@@ -12,7 +12,7 @@ enum DotFocusMode {
         }
         guard let script = resource("js"), let css = resource("css"),
               let encoded = try? JSONEncoder().encode(css) else { return }
-        let source = "(\(script))(window.location, \(String(decoding: encoded, as: UTF8.self)))"
+        let source = "(\(script))(window.location, \(String(decoding: encoded, as: UTF8.self)), \(FocusPreference().enabled))"
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart,
                                              forMainFrameOnly: true, in: .defaultClient))
     }

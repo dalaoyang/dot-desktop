@@ -1,5 +1,7 @@
 import SwiftUI
 import DotCore
+import WebKit
+import UniformTypeIdentifiers
 
 @main
 struct Desktop: App {
@@ -18,6 +20,11 @@ private struct ChatCommands: Commands {
         CommandGroup(after: .toolbar) {
             Toggle("专属对话模式", isOn: $controller.focused)
                 .keyboardShortcut("s", modifiers: [.command, .shift])
+            Menu("Dock 图标") {
+                Button("使用当前 Dot 头像…") { controller.useAvatar() }
+                Button("从图片选择…") { controller.chooseIcon() }
+                Button("恢复默认图标") { controller.resetIcon() }.disabled(controller.icon == nil)
+            }
             Button("检查专属模式…") { controller.page.inspectFocus() }
         }
         CommandGroup(replacing: .newItem) {
@@ -52,6 +59,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var focused = FocusPreference().enabled {
         didSet {
             FocusPreference().enabled = focused
+            // Update the document-start preference for subsequent navigations.
+            let scripts = page.view.configuration.userContentController
+            scripts.removeAllUserScripts()
+            DotFocusMode.install(in: scripts)
             page.syncFocus()
         }
     }
@@ -129,19 +140,60 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         NSApp.applicationIconImage = image
     }
 
-    func saveIcon(_ url: URL?) throws {
-        let files = FileManager.default
-        if let url {
+    func useAvatar() {
+        page.view.evaluateJavaScript("globalThis.dotDesktopFocus?.avatar()", in: nil,
+                                     in: .defaultClient) { [weak self] result in
+            guard let self else { return }
+            if let encoded = try? result.get() as? String,
+               let data = Data(base64Encoded: encoded), let image = NSImage(data: data) {
+                self.confirmIcon(image, data: data)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "无法取得当前 Dot 的头像"
+            alert.informativeText = "请等对话加载完成后重试。如果网页限制读取或无法确认头像，请选择本地图片。"
+            alert.addButton(withTitle: "选择图片…")
+            alert.addButton(withTitle: "取消")
+            if alert.runModal() == .alertFirstButtonReturn { self.chooseIcon() }
+        }
+    }
+
+    func chooseIcon() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .webP, .icns]
+        panel.message = "选择一张图片作为 Dot Desktop 的 Dock 图标"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
             let data = try Data(contentsOf: url)
             guard let image = NSImage(data: data), image.isValid else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            try files.createDirectory(at: iconURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            confirmIcon(image, data: data)
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    private func confirmIcon(_ image: NSImage, data: Data) {
+        let alert = NSAlert()
+        alert.icon = image
+        alert.messageText = "使用这张图片作为 Dock 图标？"
+        alert.informativeText = "确认后保存在本机，重新打开应用时继续使用。可在设置中恢复默认图标。"
+        alert.addButton(withTitle: "使用图标")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try FileManager.default.createDirectory(at: iconURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
             try data.write(to: iconURL, options: .atomic)
             apply(image)
-        } else {
-            if files.fileExists(atPath: iconURL.path) { try files.removeItem(at: iconURL) }
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    func resetIcon() {
+        do {
+            if FileManager.default.fileExists(atPath: iconURL.path) {
+                try FileManager.default.removeItem(at: iconURL)
+            }
             apply(nil)
-        }
+        } catch { NSAlert(error: error).runModal() }
     }
 }

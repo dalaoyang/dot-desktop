@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="base" x2=".35" y2="1">
+      <stop stop-color="#adabff"/><stop offset=".45" stop-color="#7864ff"/><stop offset="1" stop-color="#4932ce"/>
+    </linearGradient>
+    <linearGradient id="bubble" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#d7efff"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".65"/><stop offset="1" stop-color="white" stop-opacity=".05"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dy="22" stdDeviation="21" flood-color="#160951" flood-opacity=".32"/>
+    </filter>
+    <path id="tile" d="M512 100C710 100 797 100 860 164S924 314 924 512 924 797 860 860 710 924 512 924 227 924 164 860 100 710 100 512 100 227 164 164 314 100 512 100Z"/>
+    <path id="face" d="M500 290C339 290 220 388 220 525C220 601 257 662 319 704Q324 733 298 773Q286 796 316 793Q389 782 439 748C688 781 822 632 771 460C737 351 624 290 500 290Z"/>
+  </defs>
+  <use href="#tile" fill="url(#base)" filter="url(#shadow)"/>
+  <use href="#tile" fill="none" stroke="url(#light)" stroke-width="7"/>
+  <use href="#face" fill="url(#bubble)" filter="url(#shadow)"/>
+  <g fill="#34277b">
+    <rect x="367" y="448" width="61" height="105" rx="31"/>
+    <rect x="570" y="448" width="61" height="105" rx="31"/>
+  </g>
+  <path d="M452 576Q500 628 548 576" fill="none" stroke="#34277b" stroke-width="28" stroke-linecap="round"/>
+  <g fill="#ff9dad"><ellipse cx="343" cy="571" rx="37" ry="19"/><ellipse cx="655" cy="571" rx="37" ry="19"/></g>
+  <path d="M736 183Q750 183 756 214Q769 281 832 291Q880 301 833 319Q770 331 756 396Q741 444 724 396Q710 331 646 319Q598 303 646 291Q710 280 724 214Q728 184 736 183Z" fill="#ffdf71" stroke="#7864f8" stroke-width="17" stroke-linejoin="round"/>
+</svg>

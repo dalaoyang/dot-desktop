@@ -13,8 +13,9 @@ async (install, css) => {
     };
     install(new URL('https://chatgpt.com.example.org/dots'), css);
     assert(!window.dotDesktopFocus, 'external origin');
+    install(url, css, true);
     install(url, css);
-    install(url, css);
+    assert(!visible("#rail"), "document-start preference");
     const focus = window.dotDesktopFocus;
     const input = find('textarea');
     input.value = 'draft';
@@ -120,5 +121,43 @@ async (install, css) => {
     await tick();
     compound();
     focus.set(false);
+    // The rail arrives before the editor. Inspect it on the first rendering turn.
+    url.pathname = '/dots';
+    chat.innerHTML = '<div role="progressbar"></div>';
+    shell.style.height = '100vh';
+    focus.set(true);
+    assert(!nav.offsetWidth && chat.offsetWidth === shell.offsetWidth, 'loading shell');
+    for (const route of ['/dots/home', path]) {
+        url.pathname = route;
+        focus.set(true);
+        assert(!nav.offsetWidth, 'no sidebar during redirects');
+    }
+    chat.insertAdjacentHTML('beforeend', '<input type="password">');
+    await tick();
+    assert(nav.offsetWidth, 'login overrides loading');
+    chat.lastElementChild.remove();
+    await tick();
+    assert(!nav.offsetWidth, 'loading resumes');
+    chat.innerHTML = '<header style="position:fixed;top:0;left:50%;transform:translateX(-50%)">' +
+        '<button><canvas width="32" height="32"></canvas></button></header>' +
+        '<article><canvas width="20" height="20"></canvas></article><textarea></textarea>';
+    await tick();
+    assert(!nav.offsetWidth, 'handoff to full layout');
+    assert(!focus.avatar(), 'empty avatar');
+    const avatar = find('header canvas');
+    avatar.getContext('2d').fillRect(0, 0, 32, 32);
+    assert(focus.avatar()?.startsWith('iVBOR'), 'avatar preview');
+    avatar.parentElement.append(avatar.cloneNode());
+    assert(!focus.avatar(), 'ambiguous avatar');
+    avatar.nextElementSibling.remove();
+    url.pathname = '/login';
+    focus.set(true);
+    assert(!focus.avatar() && nav.offsetWidth, 'no login capture');
+    url.pathname = path;
+    find('header').remove();
+    find('article canvas').getContext('2d').fillRect(0, 0, 20, 20);
+    assert(!focus.avatar(), 'no message capture');
+    focus.set(false);
+    assert(!active && !document.adoptedStyleSheets.length, 'release loading styles');
     return 'PASS';
 }
