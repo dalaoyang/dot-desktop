@@ -26,7 +26,7 @@
     <button id="demo">打开合成示例</button>
   </section>
   <section id="queue" hidden>
-    <header><h1>AI Inbox</h1><b id="count"></b><span class="grow"></span><small id="running"></small><button id="next">下一条 ›</button></header>
+    <header><h1>AI Inbox</h1><b id="count"></b><button id="examples" hidden>示例队列</button><span class="grow"></span><small id="running"></small><button id="next">下一条 ›</button></header>
     <div class="filters">
       <select id="scope" aria-label="按空间筛选"></select>
       <select id="status" aria-label="按状态筛选"><option value="">全部状态</option><option value="review">等待审批</option><option value="done">待验收</option><option value="blocked">阻塞或异常</option></select>
@@ -54,10 +54,20 @@
   <header><strong></strong><span class="grow"></span><button id="source">原任务</button><button id="expand" title="展开或还原">⤢</button><button id="close" aria-label="关闭详情">×</button></header>
   <div class="scroll" id="history">
     <div id="state"></div><h2></h2>
+    <div id="decision"></div>
+    <div id="actions"></div>
+    <div id="pages">
+      <button data-page="progress">关键进展</button>
+      <button data-page="files">代码变更</button>
+      <button data-page="report">验收报告</button>
+    </div>
+    <section id="progress">
     <h3>执行时间线 <small></small></h3><article></article>
     <div id="live" aria-live="polite"></div>
     <div id="changes"></div>
-    <div id="actions"></div>
+    </section>
+    <section id="files" hidden></section>
+    <section id="report" hidden></section>
   </div>
   <form id="reply"><textarea rows="2" required maxlength="12000" aria-label="回复" placeholder="继续讨论，或提出修改意见…"></textarea>
     <footer><small></small><span class="grow"></span><button class="primary">发送 ↑</button></footer></form>
@@ -98,5 +108,6 @@
   <footer><button class="danger" id="remove">删除空间</button><span class="grow"></span><button id="cancel">取消</button><button id="save" class="primary">创建</button></footer>
 </dialog>
 <script src="core.js"></script>
+<script src="review.js"></script>
 <script src="app.js"></script>
 </body></html>

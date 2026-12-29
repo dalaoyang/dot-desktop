@@ -148,3 +148,24 @@ body.expanded #resizeSide,body.collapsed #resizeSide {display:none}
 #patch .minus {color:light-dark(#bd302b,#ff9890)}
 #patch .hunk {color:light-dark(#2761ac,#89bdff)}
 #actions pre {max-height:40vh;overflow:auto;white-space:pre-wrap}
+nav header {margin:14px 0 5px}
+#decision {font-size:13px;color:var(--sub);margin:-6px 0 12px;overflow-wrap:anywhere}
+#pages {display:flex;background:var(--side);border-radius:8px;padding:3px;margin:14px 0}
+#pages button {flex:1;padding:5px 2px;font-size:12px}
+#pages [aria-pressed=true] {background:var(--paper);color:var(--accent);box-shadow:0 1px 4px #0002;font-weight:600}
+#history details {font-size:12px;margin:8px 0 13px;overflow-wrap:anywhere}
+#history summary {cursor:pointer;color:var(--sub);padding:4px 0}
+#history summary:hover {color:var(--accent)}
+#history pre {max-height:40vh;overflow:auto;tab-size:4}
+#history h4,.replyBody ul,.replyBody ol {margin:9px 0 4px}
+.replyBody ul,.replyBody ol {padding-left:21px}
+.replyBody pre,#files pre {white-space:pre;border-radius:6px;margin-top:7px}
+.replyBody code {background:var(--side);padding:1px 3px}
+.tableWrap {overflow:auto;margin:8px 0}
+.tableWrap table {border-collapse:collapse;min-width:100%;font-size:12px}
+.tableWrap td,.tableWrap th {padding:5px 8px;border:1px solid var(--line);text-align:left;min-width:64px}
+.tableWrap th {background:var(--side)}
+.keyword {color:light-dark(#7240b8,#d6afff)}
+.string,#files .plus {color:var(--accent)}
+.comment {color:var(--sub)}
+#files .minus {color:light-dark(#ad3131,#ff9890)}

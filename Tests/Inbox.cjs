@@ -39,7 +39,10 @@ async function test(browser) {
     await page.evaluate(db=>localStorage.setItem("spaces-v1",JSON.stringify(db)),preview);
     await page.reload();
     await click("#inbox");
-    await count(6);
+    await count(0);
+    await click("#examples");
+    const sampleCount=async n=>assert.equal(await page.textContent("#count"),String(n));
+    await sampleCount(6);
     assert.match(await page.textContent("#running"),/2 项/);
     await page.mouse.move(0,0);
     await page.screenshot({path:"/tmp/inbox.png"});
@@ -50,14 +53,16 @@ async function test(browser) {
     assert.equal(await page.locator(".entry").count(),1);
     await click(".entry");
     await click("#actions .primary");
-    await count(5);
+    await sampleCount(5);
     if(await page.isVisible("#close")) await click("#close");
     await page.reload();
-    await count(5);
+    await count(0);
+    await click("#examples");
+    await sampleCount(5);
     assert.ok(await page.isVisible("#queue"));
     await click(".entry.blocked");
     await click("#actions .primary");
-    await count(4);
+    await sampleCount(4);
 
     await click("#source");
     assert.equal(await page.textContent("#workspace h1"),"个人事务");
@@ -120,6 +125,8 @@ async function test(browser) {
     await a.approve(0);
     await count(1);
 
+    assert.match(await page.textContent("#state"),/进行中/);
+    await click("#next");
     assert.match(await page.textContent("#actions pre"),/test B/);
     await click("#actions button:first-of-type");
     assert.deepEqual(JSON.parse((await last("send")).value),{id:0,result:{decision:"decline"}});

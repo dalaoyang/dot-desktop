@@ -32,18 +32,21 @@ final class SpacesTests: XCTestCase {
                 document.querySelector('#close').click();
                 const done = document.querySelectorAll('.task.done').length;
                 document.querySelector('#inbox').click();
+                if (document.querySelector(".entry")) return false;
+                document.querySelector("#examples").click();
                 const items = document.querySelectorAll('.entry').length;
                 document.querySelector('.entry.done').click();
                 document.querySelector('#actions .primary').click();
                 document.querySelector('#close').click();
                 return count === 4 && done === 2 && items === 3 &&
-                    document.querySelector('#inbox b').textContent === '2';
+                    document.querySelector('#count').textContent === '2' &&
+                    document.querySelector('#inbox b').textContent === '0';
             })()
             """)
         XCTAssertEqual(result as? Bool, true)
         var persisted = false
         for _ in 0..<100 {
-            if badge == 2, let json = try? String(contentsOf: store, encoding: .utf8),
+            if badge == 0, let json = try? String(contentsOf: store, encoding: .utf8),
                json.contains("模拟 · 测试通过"), json.contains("accepted") {
                 persisted = true
                 break
@@ -51,13 +54,15 @@ final class SpacesTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(persisted)
-        XCTAssertEqual(badge, 2)
+        XCTAssertEqual(badge, 0)
         let second = Workspace(storageURL: store)
         window.contentView = second.page
         defer { second.page.window?.orderOut(nil) }
         try await waitForLoad(second.page)
         let restored = try await second.page.evaluateJavaScript("""
             (() => {
+                if (document.querySelector(".entry")) return false;
+                document.querySelector("#examples").click();
                 const restored = !document.querySelector('#queue').hidden &&
                     document.querySelectorAll('.entry.done').length === 1 &&
                     document.querySelectorAll('.entry.blocked').length === 1;
