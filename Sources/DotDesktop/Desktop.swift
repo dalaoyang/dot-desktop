@@ -7,16 +7,22 @@ struct Desktop: App {
 
     var body: some Scene {
         Settings { Preferences(controller: controller) }
-            .commands {
-                CommandGroup(replacing: .newItem) {
-                    Button("显示对话") { controller.show() }.keyboardShortcut("1")
-                    Button("返回 Dot") { controller.page.goHome() }.keyboardShortcut("0")
-                    Button("重新加载") { controller.page.retry() }.keyboardShortcut("r")
-                    Button("在默认浏览器打开 Dot") { NSWorkspace.shared.open(home) }
-                    Divider()
-                    Toggle("窗口置顶", isOn: $controller.pinned)
-                }
-            }
+            .commands { ChatCommands(controller: controller) }
+    }
+}
+
+private struct ChatCommands: Commands {
+    @ObservedObject var controller: Controller
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("显示对话") { controller.show() }.keyboardShortcut("1")
+            Button("返回 Dot") { controller.page.goHome() }.keyboardShortcut("0")
+            Button("重新加载") { controller.page.retry() }.keyboardShortcut("r")
+            Button("在默认浏览器打开 Dot") { NSWorkspace.shared.open(home) }
+            Divider()
+            Toggle("窗口置顶", isOn: $controller.pinned)
+        }
     }
 }
 
