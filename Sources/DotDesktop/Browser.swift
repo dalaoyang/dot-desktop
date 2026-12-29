@@ -51,7 +51,7 @@ private struct LaunchScreen: View {
     }
 }
 
-private struct WebContent: NSViewRepresentable {
+struct WebContent: NSViewRepresentable {
     let view: WKWebView
     func makeNSView(context: Context) -> WKWebView { view }
     func updateNSView(_ view: WKWebView, context: Context) {}

@@ -39,18 +39,19 @@ async function test(browser) {
     const send = (...args)=>page.evaluate(args=>window.receive(...args),args);
     await page.goto(url);
     await click("#demo");
+    await click("#views button:last-child");
     assert.equal(await page.locator(".column").count(),4);
     await page.screenshot({path:"/tmp/spaces.png"});
     await click(".task.review");
     await click("#actions .primary");
-    await page.fill("#reply input","<script>alert(1)</script>");
+    await page.fill("#reply textarea","<script>alert(1)</script>");
     await click("#reply button");
     await click("#actions button:first-of-type");
     await click("#close");
     await page.reload();
     assert.equal(await page.locator(".task.blocked").count(),2);
-    await click("#views button:last-child");
-    assert.equal(await page.locator("#tasks.list button").count(),4);
+    await click("#views button:first-child");
+    assert.equal(await page.locator("#tasks .task").count(),4);
     await click("#edit");
     await page.fill("#name","Demo");
     await click("#save");
@@ -61,7 +62,7 @@ async function test(browser) {
     assert.ok(await page.isVisible("#empty"));
 
     await click("#create");
-    await page.fill("textarea","新建一个个人事务清单");
+    await page.fill("#description textarea","新建一个个人事务清单");
     await click("#save");
     assert.match(await text("#mode"),/合成示例/);
     assert.equal(await text("#workspace h1"),"个人事务清单");
@@ -74,11 +75,11 @@ async function test(browser) {
     const last = op=>page.evaluate(op=>messages.filter(m=>m.op===op).at(-1),op);
     async function start(name) {
         await click("#add");
-        await page.fill("textarea","帮我创建一个 "+name+" 研发工作台，展示正在进行、等待审核、已完成和阻塞的任务");
+        await page.fill("#description textarea","帮我创建一个 "+name+" 研发工作台，展示正在进行、等待审核、已完成和阻塞的任务");
         await send("folder","/tmp/"+name);
         await click("#save");
-        await page.fill("#composer input","test "+name);
-        await click("#composer button");
+        await page.fill("#composer textarea","test "+name);
+        await click("#composer .primary");
         const {key} = await last("start");
         const line = obj=>send("line",JSON.stringify(obj),key);
         await line({id:1,result:{}});
@@ -92,7 +93,7 @@ async function test(browser) {
     const second = await start("OSS");
     const params = {threadId:"HERA",turnId:"1",command:"swift test"};
     await first({id:0,method:"item/commandExecution/requestApproval",params});
-    assert.match(await text("nav"),/1 待审/);
+    assert.match(await text("nav"),/1/);
     assert.equal(await page.locator(".task.review").count(),0);
     await second({method:"turn/completed",params:{threadId:"HERA",turn:{id:"1",status:"completed"}}});
     assert.equal(await page.locator(".task.done").count(),0);
@@ -112,7 +113,7 @@ async function test(browser) {
     await page.reload();
     await send("load",value);
     await click(".task.blocked");
-    await page.fill("#reply input","continue");
+    await page.fill("#reply textarea","continue");
     await click("#reply button");
     await send("line",'{"id":1,"result":{}}',(await last("start")).key);
     const resume = JSON.parse((await last("send")).value);

@@ -30,8 +30,10 @@ private struct ChatCommands: Commands {
         }
         CommandGroup(replacing: .newItem) {
             Button("显示对话") { controller.show() }.keyboardShortcut("1")
-            Button("工作空间…") { controller.spaces.show() }.keyboardShortcut("2")
-            Button("返回 Dot") { controller.page.goHome() }.keyboardShortcut("0")
+            Button("工作空间…") { controller.open(.spaces) }.keyboardShortcut("2")
+            Button("AI Inbox") { controller.open(.inbox) }.keyboardShortcut("3")
+            Button("搜索任务…") { controller.command("search") }.keyboardShortcut("k")
+            Button("返回 Dot") { controller.show(); controller.page.goHome() }.keyboardShortcut("0")
             Button("重新加载") { controller.page.retry() }.keyboardShortcut("r")
             Button("在默认浏览器打开 Dot") { NSWorkspace.shared.open(home) }
             Divider()
@@ -41,6 +43,7 @@ private struct ChatCommands: Commands {
 }
 
 private final class ChatWindow: NSWindow {
+    var shortcut: ((String) -> Void)?
     var toggleFocus: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -49,6 +52,11 @@ private final class ChatWindow: NSWindow {
            event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift],
            event.charactersIgnoringModifiers?.lowercased() == "s", let toggleFocus {
             if !event.isARepeat { toggleFocus() }
+            return true
+        }
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+           let key = event.charactersIgnoringModifiers?.lowercased(), ["1","2","3","k"].contains(key), let shortcut {
+            if !event.isARepeat { shortcut(key) }
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -69,10 +77,43 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     private var window: NSWindow?
-    lazy var spaces = SpacesWindow()
+    lazy var spaces = Workspace()
+    @Published var section = SectionID.dot
+    @Published var pendingCount = 0
+    @Published var dark = false
+
+    func toggleTheme() {
+        dark.toggle()
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        UserDefaults.standard.set(dark, forKey: "workspaceDark")
+    }
+
+    func open(_ target: SectionID) {
+        section = target
+        if target != .dot {
+            if let window, window.frame.width < 930, !window.styleMask.contains(.fullScreen) {
+                let screen = window.screen?.visibleFrame ?? window.frame
+                let width = min(1220, screen.width)
+                let x = min(max(screen.minX, window.frame.midX - width/2), screen.maxX - width)
+                window.setFrame(NSRect(x: x, y: window.frame.minY, width: width, height: window.frame.height), display: true)
+            }
+            spaces.navigate(target.rawValue)
+        }
+        NSApp.activate()
+        window?.deminiaturize(nil)
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(target == .dot ? page.view : spaces.page)
+        if target == .dot { scheduleAvatarCheck() }
+    }
+
+    func command(_ action: String) {
+        if section == .dot { open(.spaces) }
+        spaces.navigate(action)
+    }
+
 
     func applicationWillTerminate(_ notification: Notification) {
-        SpacesWindow.stopRunningTasks()
+        Workspace.stopRunningTasks()
     }
     private let shortcut = Shortcut()
     @Published var name = UserDefaults.standard.string(forKey: "name") ?? "" {
@@ -113,18 +154,36 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let chat = ChatWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 760),
+        dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if let saved = UserDefaults.standard.object(forKey: "workspaceDark") as? Bool {
+            dark = saved
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        }
+        spaces.badgeChanged = { [weak self] count in self?.pendingCount = count }
+        spaces.routeChanged = { [weak self] route in
+            guard let self, self.section != .dot, let target = SectionID(rawValue: route) else { return }
+            self.section = target
+        }
+        let chat = ChatWindow(contentRect: NSRect(x: 0, y: 0, width: 1210, height: 800),
                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
                             backing: .buffered, defer: false)
         chat.toggleFocus = { [weak self] in self?.focused.toggle() }
+        chat.shortcut = { [weak self] key in
+            switch key {
+            case "1": self?.show()
+            case "2": self?.open(.spaces)
+            case "3": self?.open(.inbox)
+            default: self?.command("search")
+            }
+        }
         chat.title = displayName(name)
         chat.isReleasedWhenClosed = false
-        chat.contentMinSize = NSSize(width: 360, height: 480)
+        chat.contentMinSize = NSSize(width: 540, height: 540)
         chat.collectionBehavior.insert(.fullScreenPrimary)
         chat.center()
         chat.setFrameAutosaveName("DotChat")
         chat.level = pinned ? .floating : .normal
-        chat.contentView = NSHostingView(rootView: Chat(page: page))
+        chat.contentView = NSHostingView(rootView: Shell(controller: self))
         window = chat
         if let data = icons.data, let saved = NSImage(data: data) { apply(saved) }
         if icons.follows { followsAvatar = true }
@@ -141,12 +200,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func show() {
-        NSApp.activate()
-        window?.deminiaturize(nil)
-        window?.makeKeyAndOrderFront(nil)
-        scheduleAvatarCheck()
-    }
+    func show() { open(.dot) }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         scheduleAvatarCheck()
@@ -183,7 +237,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func canCheckAvatar(_ url: URL) -> Bool {
-        NSApp.isActive && window?.isVisible == true && page.view.url == url &&
+        section == .dot && NSApp.isActive && window?.isVisible == true && page.view.url == url &&
             !page.loading && page.failure == nil && (icons.shouldAsk || icons.follows)
     }
 
@@ -203,7 +257,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private func register() {
         conflict = !shortcut.install(key) { [weak self] in
             guard let self else { return }
-            if self.window?.isKeyWindow == true { self.window?.orderOut(nil) }
+            if self.section == .dot && self.window?.isKeyWindow == true { self.window?.orderOut(nil) }
             else { self.show() }
         }
     }

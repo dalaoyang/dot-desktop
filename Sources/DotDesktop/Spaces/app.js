@@ -3,8 +3,6 @@ const $ = selector => document.querySelector(selector);
 const native = window.webkit?.messageHandlers.spaces;
 const uid = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 const runs = new Map();
-const drafts = new Map();
-const replies = new Map();
 let db, space, current, layout, editing, folder;
 function post(op,value="",key="") { native?.postMessage({op,value,key}); }
 function el(parent,tag,text,cls="") {
@@ -28,138 +26,234 @@ function save() {
     if (native) post("save",json);
     else localStorage.setItem("spaces-v1",json);
 }
-const labels = {review:"等待审批",done:"待验收",blocked:"阻塞或异常"};
-let owner, visible = [], following;
+const states = {review:"等待审批",done:"待验收",blocked:"已阻塞",active:"进行中",pending:"连接中",accepted:"已完成",acknowledged:"已知悉"};
+const symbols = {review:"◇",done:"◎",blocked:"ⓘ",active:"◷",pending:"◌",accepted:"✓",acknowledged:"○"};
+const folded = new Set();
+const compact = matchMedia("(max-width:1070px)");
+let owner, visible = [], tab="tasks", lastCount, note, storageTimer;
+const stage = t => t.handled || t.state;
+const label = s => (s.demo?"示例 · ":"")+s.name;
+const sorted = tasks => [...tasks].sort((a,b)=>(b.updated||0)-(a.updated||0));
+const rows = () => db.spaces.flatMap(s=>s.tasks.map(t=>({s,t}))).sort((a,b)=>(b.t.updated||0)-(a.t.updated||0));
+const time = ms => ms ? new Date(ms).toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}) : "时间未知";
 function reason(t) {
     if (t.state==="review") return t.requests?.[0]?.text || t.log.at(-1);
-    if (t.state==="blocked") return t.log.at(-1);
-    return t.log.at(-1)==="本轮已完成" ? "本轮已完成，请检查结果" : t.log.at(-1);
+    if (t.log.at(-1)==="本轮已完成") return t.log.at(-2) || "本轮已完成";
+    return t.log.at(-1);
 }
-function renderInbox() {
-    const {active,rows} = inbox(db);
-    $("#inbox b").textContent = rows.length;
-    $("#inbox").classList.toggle("selected",!!db.inbox);
-    $("#queue").hidden = !db.inbox;
-    if (!db.inbox) return;
-    $("#running").textContent = active ? active+" 项后台任务" : "暂无后台任务";
-    const scope = $("#scope");
-    const previous = scope.value;
-    scope.replaceChildren(new Option("全部空间",""));
-    for (const s of db.spaces) scope.add(new Option((s.demo?"示例 · ":"")+s.name,s.id));
-    if (db.spaces.some(s=>s.id===previous)) scope.value = previous;
-    const status = $("#status").value, days = Number($("#period").value);
-    visible = rows.filter(({owner:s,task:t})=>
-        (!scope.value || scope.value===s.id) && (!status || status===t.state) &&
-        (!days || t.updated >= Date.now()-days*86400000));
-    $("#total").textContent = visible.length+" 项";
-    const root = $("#items");
-    root.replaceChildren();
-    if (!visible.length) el(root,"p",rows.length?"没有符合筛选条件的事项":"全部处理完了");
-    for (const {owner:s,task:t} of visible) {
-        const row = button(root,"",()=>inspect(t,s),"entry "+t.state);
-        const state = el(row,"span","","state");
-        el(state,"i","");
-        state.append(labels[t.state]);
-        const body = el(row,"span","","summary");
-        el(body,"strong",t.title);
-        el(body,"small",reason(t));
-        el(row,"span",(s.demo?"示例 · ":"")+s.name,"origin");
-        const date = t.updated ? new Date(t.updated) : null;
-        const time = el(row,"time",date ? date.toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}) : "时间未知");
-        time.title = date?.toLocaleString() || "旧记录没有时间";
-        el(row,"span","›","arrow");
-    }
+function draft(input,target) {
+    if (!target) return;
+    target.draft = input.value;
+    clearTimeout(storageTimer);
+    storageTimer=setTimeout(save,250);
 }
-$("#inbox").onclick = ()=>{db.inbox=true;save();render()};
-for (const id of ["#scope","#status","#period"]) $(id).onchange = renderInbox;
-$("#next").onclick = ()=>{
-    const next = visible.find(x=>x.task===following && x.task!==current) ||
-        visible.find(x=>x.task!==current);
-    if (next) inspect(next.task,next.owner);
-};
-$("#source").onclick = ()=>{select(owner);detail()};
+$("#composer textarea").oninput = e=>draft(e.target,space);
+$("#reply textarea").oninput = e=>draft(e.target,current);
 
+function clearDetail() {
+    current=owner=null;
+    document.body.classList.remove("expanded");
+    $("#detail").hidden=true;
+}
 function select(s,showInbox=false) {
-    db.inbox = showInbox;
-    if (space) drafts.set(space.id,$("#composer input").value);
-    space = s;
-    db.selected = s?.id;
-    layout = s?.parts.includes("board") ? "board":"list";
-    $("#composer input").value = drafts.get(s?.id) || "";
+    clearDetail();
+    document.body.classList.remove("drawer");
+    folded.clear();
+    if (db && db.inbox && !showInbox) post("route","spaces");
+    db.inbox=showInbox;
+    space=s;
+    db.selected=s?.id;
+    layout=s?.layout==="board" && s.parts.includes("board") ? "board" : s?.parts.includes("list") ? "list":"board";
+    tab="tasks";
+    $("#filter").value="";
+    $("#composer textarea").value=s?.draft || "";
     save();
     render();
 }
-function render() {
-    renderInbox();
+function inspect(t,s=space) {
+    if (t!==current) {
+        $("#reply textarea").value=t.draft || "";
+        $("#history").scrollTop=0;
+    }
+    owner=s;
+    current=t;
+    document.body.classList.remove("drawer");
+    render();
+}
+function openTask(t,s) {
+    select(s);
+    inspect(t,s);
+    $(".row.selected")?.scrollIntoView({block:"nearest"});
+}
+function showInbox() {
+    $("#scope").value=$("#status").value=$("#period").value="";
+    select(space,true);
+}
+function sidebar() {
+    document.body.classList.remove("expanded");
+    if(compact.matches) document.body.classList.remove("collapsed");
+    document.body.classList.toggle(compact.matches?"drawer":"collapsed");
+}
+$("#side").onclick=sidebar;
+$("#veil").onclick=sidebar;
+$("#home").onclick=()=>select(space);
+$("#inbox").onclick=showInbox;
+$("#theme").onclick=()=>{
+    document.documentElement.className=document.documentElement.className==="dark"?"light":"dark";
+};
+$("#local").hidden=!!native;
+$("#close").onclick=()=>{clearDetail();render()};
+$("#expand").onclick=()=>document.body.classList.toggle("expanded");
+$("#source").onclick=()=>openTask(current,owner);
+function next() {
+    if (!visible.length) return;
+    const i=visible.findIndex(x=>x.t===current);
+    const {s,t}=visible[(i+1)%visible.length];
+    inspect(t,s);
+    $(".entry.selected")?.scrollIntoView({block:"nearest"});
+}
+$("#next").onclick=next;
+function splitter(selector,field,css,side) {
+    const handle=$(selector);
+    function resize(value) {
+        db[field]=Math.round(side ? Math.max(184,Math.min(value,300)) :
+            Math.max(330,Math.min(value,innerWidth*.48)));
+        document.body.style.setProperty(css,db[field]+"px");
+    }
+    handle.onpointerdown=e=>handle.setPointerCapture(e.pointerId);
+    handle.onpointermove=e=>{
+        if(handle.hasPointerCapture(e.pointerId)) resize(side?e.clientX:innerWidth-e.clientX);
+    };
+    handle.onlostpointercapture=save;
+    handle.onkeydown=e=>{
+        if (["ArrowRight","ArrowLeft"].includes(e.key)) {
+            const step=e.key==="ArrowLeft"?-20:20;
+            resize($(side?"aside":"#detail").offsetWidth+(side?step:-step));
+            save();
+        }
+    };
+    if(Number.isFinite(db[field])) document.body.style.setProperty(css,db[field]+"px");
+}
+function renderNav(rowsPending) {
+    if (lastCount!==rowsPending.length) {
+        lastCount=rowsPending.length;
+        $("#count").textContent=$("#inbox b").textContent=lastCount;
+        post("badge",String(lastCount));
+    }
+    $("#inbox").classList.toggle("selected",db.inbox);
+    $("#home").classList.toggle("selected",!db.inbox);
     $("nav").replaceChildren();
     for (const s of db.spaces) {
-        const b = button($("nav"),"",()=>select(s),!db.inbox && space===s?"selected":"");
-        el(b,"span",(s.demo?"示例 · ":"")+s.name);
-        const count = s.tasks.filter(t=>t.state==="review").length;
-        if (count) el(b,"small",count+" 待审");
+        const b=button($("nav"),"",()=>select(s),space===s && !db.inbox?"selected":"");
+        el(b,"b",Array.from(s.name)[0].toUpperCase());
+        el(b,"span",label(s),"grow cut");
+        const n=rowsPending.filter(x=>x.owner===s).length;
+        if(n) el(b,"small",n).title="待处理";
     }
-    $("#empty").hidden = !!space || db.inbox;
-    $("#workspace").hidden = $("#composer").hidden = !space || db.inbox;
-    if (db.inbox) return;
-    if (!space) return;
-    $("#workspace h1").textContent = space.name;
-    $("#mode").textContent = space.demo?"合成示例 · 不执行":"Codex";
-    $("#path").textContent = space.demo?"任务、审批和回复均为模拟数据":space.cwd;
-    $("#composer input").placeholder = space.demo?"模拟一项新任务…":"交给 Codex 一项新任务…";
-    const tasks = space.tasks;
-    const stats = $("#stats");
-    stats.replaceChildren();
-    stats.hidden = !space.parts.includes("stats");
-    for (const [key,name] of Object.entries(phases)) {
-        const n = tasks.filter(t=>t.state===key).length;
-        if (key !== "pending" || n) el(stats,"span",name+"  "+n);
-    }
-    $("#views").replaceChildren();
-    for (const k of ["board","list"].filter(k=>space.parts.includes(k)))
-        button($("#views"),widgets[k],()=>{layout=k;render()},layout===k?"selected":"");
-    const area = $("#tasks");
-    area.replaceChildren();
-    area.className = layout;
-    function row(parent,t) {
-        const b = button(parent,"",()=>inspect(t),"task "+t.state);
-        if (layout==="list") el(b,"i","");
-        el(b,"span",t.title);
-        el(b,"small",layout==="list" || t.state==="pending" ? phases[t.state] : t.log.at(-1));
-    }
-    if (layout==="board") {
-        const waiting = tasks.filter(t=>t.state==="pending");
-        if (waiting.length) {
-            const queue = el(area,"div","","queue");
-            waiting.forEach(t=>row(queue,t));
-        }
-        for (const k of ["active","review","done","blocked"]) {
-            const group = tasks.filter(t=>t.state===k);
-            const column = el(area,"div","","column "+k);
-            const head = el(column,"header","");
-            el(head,"i","");
-            el(head,"strong",phases[k]);
-            el(head,"small",group.length);
-            group.forEach(t=>row(column,t));
-        }
-    } else tasks.forEach(t=>row(area,t));
-    if (!tasks.length) el(area,"p","从下方发起第一项任务","queue");
-    const links = $("#links");
-    links.replaceChildren();
-    if (space.parts.includes("docs")) {
-        const docs = el(links,"section","");
-        const head = el(docs,"header","");
-        el(head,"strong","文档");
-        if (native) button(head,"＋ 添加",()=>post("doc","",space.id));
-        space.docs.forEach(path=>button(docs,path.split("/").at(-1),()=>post("open",path)).title=path);
-        if (!space.docs.length) el(docs,"p","尚未关联本地文档");
-    }
-    if (space.parts.includes("sessions")) {
-        const sessions = el(links,"section","");
-        el(el(sessions,"header",""),"strong","最近会话");
-        tasks.slice(0,5).forEach(t=>button(sessions,t.title,()=>inspect(t)));
-    }
+    $("#recent").replaceChildren();
+    for(const {t,s} of rows().filter(x=>x.s.parts.includes("sessions")).slice(0,5))
+        button($("#recent"),"◷  "+t.title,()=>openTask(t,s)).title=label(s)+" · "+t.title;
 }
-
+function row(root,s,t) {
+    const key=stage(t);
+    const b=button(root,"",()=>inspect(t,s),"row "+(db.inbox?"entry ":"task ")+key+(current===t?" selected":""));
+    b.title=label(s)+" · "+t.title;
+    el(b,"span",symbols[key],"symbol");
+    const body=el(b,"span","","grow");
+    el(body,"b",t.title);
+    const caption=el(body,"small","");
+    if(db.inbox) {
+        el(caption,"span",label(s),"origin");
+        caption.append(" · ");
+    }
+    caption.append(reason(t)||"");
+    const end=el(b,"span","","end");
+    el(end,"span",states[key],"status");
+    el(end,"time",time(t.updated));
+}
+function groups(root,pairs) {
+    const board=!db.inbox && layout==="board";
+    root.classList.toggle("board",board);
+    const sections=db.inbox ? [["review"],["done"],["blocked"]] :
+        board ? [["active","pending"],["review"],["done"],["blocked","acknowledged"],["accepted"]] :
+        [["review","done","blocked"],["active","pending"],["acknowledged"],["accepted"]];
+    visible=[];
+    for(const keys of sections) {
+        const list=pairs.filter(x=>keys.includes(stage(x.t)));
+        if(!list.length) continue;
+        visible.push(...list);
+        const section=el(root,"section","",board?"column":"");
+        const key=keys.join("-");
+        const title=keys.length===3?"需要你处理":keys[0]==="acknowledged"?"已知悉的阻塞":states[keys[0]];
+        const fold=button(section,(folded.has(key)?"›  ":"⌄  ")+title,()=>{
+            if(folded.has(key)) folded.delete(key); else folded.add(key);
+            render();
+        },"group");
+        el(fold,"small",list.length);
+        if(!folded.has(key)) for(const {s,t} of list) row(section,s,t);
+    }
+    if(!visible.length) el(root,"p",pairs.length?"没有匹配的任务":db.inbox && !lastCount?"全部处理完了":"暂无符合条件的任务");
+}
+function renderInbox(pending,active) {
+    $("#running").textContent=active+" 项后台任务";
+    const scope=$("#scope"), previous=scope.value;
+    scope.replaceChildren(new Option("全部空间",""));
+    for(const s of db.spaces) scope.add(new Option(label(s),s.id));
+    if(db.spaces.some(s=>s.id===previous)) scope.value=previous;
+    const status=$("#status").value, days=Number($("#period").value);
+    const matches=pending.filter(({owner:s,task:t})=>
+        (!scope.value || scope.value===s.id) && (!status || status===t.state) &&
+        (!days || t.updated>=Date.now()-days*86400000));
+    $("#total").textContent=matches.length+" 项";
+    $("#items").replaceChildren();
+    groups($("#items"),matches.map(({owner:s,task:t})=>({s,t})));
+    $("#next").disabled=!visible.some(x=>x.t!==current);
+}
+for(const id of ["scope","status","period","filter"]) $("#"+id).onchange=()=>{
+    clearDetail();folded.clear();render();
+};
+$("#filter").add(new Option("全部状态",""));
+for(const [k,v] of Object.entries(states)) $("#filter").add(new Option(v,k));
+for(const key of ["tasks","docs","activity"]) $("#"+key+"Tab").onclick=()=>{
+    tab=key;render();
+};
+function renderSpace() {
+    $("#workspace h1").textContent=space.name;
+    $("#mode").textContent=space.demo?"合成示例":"Codex";
+    const stats=space.parts.includes("stats") ? " · "+space.tasks.length+" 项任务 · "+space.tasks.filter(t=>t.handled==="accepted").length+" 已验收":"";
+    $("#path").textContent=(space.demo?"本地模拟 · 不执行命令":space.cwd)+stats;
+    $("#policy").textContent=space.demo?"仅本地模拟":"只读 · 按需审批";
+    $("#composer textarea").placeholder=space.demo?"模拟一项新任务…":"描述一项新任务，交给 Codex…";
+    $("#docsTab").hidden=$("#reference").hidden=!space.parts.includes("docs");
+    for(const key of ["tasks","docs","activity"]) $("#"+key+"Tab").classList.toggle("on",key===tab);
+    $("#filter").hidden=$("#views").hidden=tab!=="tasks";
+    $("#views").replaceChildren();
+    for(const key of ["list","board"].filter(k=>space.parts.includes(k)))
+        button($("#views"),widgets[key],()=>{space.layout=layout=key;folded.clear();save();render()},layout===key?"on":"");
+    const area=$("#tasks");
+    area.replaceChildren();
+    area.classList.remove("board");
+    if(tab==="docs") return documentsView(area,false);
+    const tasks=sorted(space.tasks);
+    if(tab==="activity") {
+        for(const t of tasks) row(area,space,t);
+        if(!tasks.length) el(area,"p","暂无活动");
+        return;
+    }
+    const filter=$("#filter").value;
+    groups(area,tasks.filter(t=>!filter || stage(t)===filter).map(t=>({s:space,t})));
+}
+function render() {
+    const {active,rows:pending}=inbox(db);
+    renderNav(pending);
+    $("#empty").hidden=!!space || db.inbox;
+    $("#queue").hidden=!db.inbox;
+    $("#workspace").hidden=$("#composer").hidden=!space || db.inbox;
+    if(db.inbox) renderInbox(pending,active);
+    else if(space) renderSpace();
+    if(current) detail();
+}
+$("#new").onclick=()=>$("#composer textarea").focus();
 function example() {
     const s = {id:uid(),name:"HERA 研发",cwd:"",demo:true,parts:Object.keys(widgets),docs:[],tasks:[]};
     for (const [state,title,info] of [
@@ -167,7 +261,10 @@ function example() {
         ["review","验证离线缓存修复","等待运行单元测试"],
         ["done","整理发布说明","已整理三项修复和升级步骤。"],
         ["blocked","同步接口定义","缺少测试环境地址"]
-    ]) s.tasks.push({id:uid(),title,state,updated:Date.now(),log:["你 · "+title,"模拟 · "+info]});
+    ]) {
+        const updated=Date.now()-s.tasks.length*60000;
+        s.tasks.push({id:uid(),title,state,updated,times:[updated-60000,updated],log:["你 · "+title,"模拟 · "+info]});
+    }
     db.spaces.push(s);
     select(s);
 }
@@ -200,7 +297,7 @@ function settings(s) {
     $("#settings h2").textContent = s?"管理空间":"新建工作空间";
     $("#save").textContent = s?"保存":"创建";
     $("#name").value = s?.name || "";
-    $("textarea").value = "";
+    $("#description textarea").value = "";
     $("#folder").textContent = s?.demo || !native?"合成示例":folder;
     $("#hint").hidden = !!s;
     if (!native) $("#hint").textContent = "浏览器预览只创建合成示例。真实任务请在 macOS 应用内发起。";
@@ -210,7 +307,7 @@ function settings(s) {
 $("#create").onclick = $("#add").onclick = ()=>settings(null);
 $("#edit").onclick = ()=>settings(space);
 $("#name").oninput = check;
-$("textarea").oninput = e=>{
+$("#description textarea").oninput = e=>{
     const d = describe(e.target.value);
     $("#name").value = d.name;
     parts(d.parts);
@@ -237,108 +334,233 @@ $("#save").onclick = ()=>{
     select(s);
 };
 
-function inspect(t,s=space) {
-    if (current) replies.set(current.id,$("#reply input").value);
-    owner = s;
-    following = visible[(visible.findIndex(x=>x.task===t)+1)%visible.length]?.task;
-    current = t;
-    $("#reply input").value = replies.get(t.id) || "";
-    if (!$("#detail").open) $("#detail").showModal();
-    detail();
+function cite(text) {
+    const input=$("#composer textarea");
+    const value=[input.value,text].filter(Boolean).join("\n\n");
+    if(value.length>input.maxLength) return warn("引用过长，请缩短任务或笔记");
+    input.value=value;
+    draft(input,space);
+    $("dialog[open]")?.close();
+    input.focus();
 }
-$("#close").onclick = ()=>$("#detail").close();
-$("#detail").onclose = ()=>{
-    if ($("#detail").open) return;
-    if (current) replies.set(current.id,$("#reply input").value);
-    current=null;
+function editNote(item) {
+    note=item;
+    $("#notes input").value=note?.title || "";
+    $("#notes textarea").value=note?.body || "";
+    $("#notes").showModal();
+}
+function documentsView(root,ref) {
+    if(!ref) {
+        button(root,"＋ 添加笔记",()=>editNote(null));
+        if(native) button(root,"＋ 关联本地文件",()=>post("doc","",space.id));
+    }
+    for(const item of space.notes || []) {
+        button(root,"▤  "+item.title,()=>ref?cite(item.title+"\n"+item.body):editNote(item),"row");
+    }
+    for(const path of space.docs) {
+        button(root,"↗  "+path.split("/").at(-1),()=>ref?cite("文档路径："+path):post("open",path),"row").title=path;
+    }
+    if(!space.docs.length && !space.notes?.length) el(root,"p","暂无文档，可在文档页添加笔记");
+}
+$("#reference").onclick=()=>{
+    $("#refs div").replaceChildren();
+    documentsView($("#refs div"),true);
+    $("#refs").showModal();
 };
+$("#saveNote").onclick=()=>{
+    const title=$("#notes input").value.trim(), body=$("#notes textarea").value.trim();
+    if(!title || !body) return;
+    if(note) Object.assign(note,{title,body});
+    else (space.notes??=[]).push({title,body});
+    $("#notes").close();
+    save();render();
+};
+$("#cite").onclick=()=>cite($("#notes input").value+"\n"+$("#notes textarea").value);
+function results() {
+    const root=$("#results"), q=$("#find input").value.trim().toLowerCase();
+    root.replaceChildren();
+    for(const s of db.spaces) if(s.name.toLowerCase().includes(q))
+        button(root,"▦  "+label(s),()=>{$("#find").close();select(s)},"row");
+    for(const {s,t} of rows()) {
+        if(![s.name,t.title,...t.log].some(value=>value.toLowerCase().includes(q))) continue;
+        button(root,label(s)+" · "+t.title,()=>{$("#find").close();openTask(t,s)},"row");
+    }
+    if(!root.childElementCount) el(root,"p","没有匹配的任务");
+}
+$("#find input").oninput=results;
+$("#search").onclick=()=>{
+    $("#find input").value="";
+    results();
+    $("#find").showModal();
+    $("#find input").focus();
+};
+for(const b of document.querySelectorAll(".dismiss")) b.onclick=()=>b.closest("dialog").close();
+
+function transfer() {
+    const target=$("#transfer select");
+    target.replaceChildren(new Option("选择目标空间",""));
+    for(const s of db.spaces) target.add(new Option(label(s),s.id));
+    $("#transfer textarea").value="";
+    checkTransfer();
+    $("#transfer").showModal();
+}
+function checkTransfer() {
+    const s=db.spaces.find(x=>x.id===$("#transfer select").value);
+    $("#destination").textContent=!db.spaces.length?"请先创建工作空间":!s?"请选择接收任务的空间":
+        s.demo?"合成示例 · 仅在本地模拟":"将发送给本机 Codex · "+s.cwd;
+    $("#confirm").textContent=s?.demo?"确认模拟任务":"确认并发送";
+    $("#confirm").disabled=!s || !$("#transfer textarea").value.trim();
+}
+$("#transfer select").onchange=$("#transfer textarea").oninput=checkTransfer;
+$("#confirm").onclick=()=>{
+    const s=db.spaces.find(x=>x.id===$("#transfer select").value);
+    const prompt=$("#transfer textarea").value.trim();
+    if(!s || !prompt) return;
+    $("#transfer").close();
+    select(s);
+    start(s,null,prompt);
+};
+
 function detail() {
-    const t = current;
-    if (!t) return;
-    $("#next").hidden = $("#source").hidden = !db.inbox;
-    $("#next").disabled = !visible.some(x=>x.task!==t);
-    $("#detail h3").textContent = t.title;
-    const state = t.handled==="accepted"?"已验收":t.handled==="acknowledged"?"阻塞 · 已知悉":labels[t.state] || phases[t.state];
-    $("#detail strong").textContent = owner.name+" · "+(owner.demo?"合成示例 · ":"")+state;
-    const log = $("article");
+    const t=current;
+    $("#detail").hidden=false;
+    $("#source").hidden=!db.inbox;
+    $("#detail header strong").textContent=label(owner)+"  ›  任务详情";
+    $("#detail h2").textContent=t.title;
+    $("#state").replaceChildren();
+    el($("#state"),"span",states[stage(t)],"status "+stage(t));
+    $("#detail h3 small").textContent=owner.demo?"模拟记录":"本地记录";
+    const log=$("article");
     log.replaceChildren();
-    t.log.forEach(line=>el(log,"div",line));
-    log.scrollTop = log.scrollHeight;
-    const actions = $("#actions");
+    t.log.forEach((line,i)=>{
+        const step=el(log,"div","","step");
+        el(step,"i",String(i+1));
+        if(t.times?.[i]) el(step,"time",time(t.times[i]));
+        const parts=line.match(/^(你|Codex|模拟|正在重试|已允许一次|已拒绝|未授权) · ([\s\S]*)$/);
+        el(step,"b",parts?.[1] || "执行记录");
+        el(step,"p",parts?.[2] || line);
+    });
+    const actions=$("#actions");
     actions.replaceChildren();
-    const run = runs.get(t.id);
-    $("#reply").hidden = !!run || t.state==="review";
-    if (t.state==="review") {
-        const request = t.requests?.[0];
-        el(actions,"strong",owner.demo?"模拟审批":"请核对完整请求，允许后可能超出只读沙箱");
+    const run=runs.get(t.id);
+    $("#reply").hidden=!!run || t.state==="review";
+    $("#reply small").textContent=owner.demo?"仅本地模拟":t.thread?"继续原会话":"尚无会话，将新建";
+    if(t.state==="review") {
+        const request=t.requests?.[0];
+        el(actions,"strong",owner.demo?"模拟审批":"核对完整请求，允许后可能超出只读沙箱");
         el(actions,"pre",owner.demo?"模拟请求 · swift test":request.text);
         function decide(allow) {
-            if (owner.demo) finish(t,allow?"done":"blocked",allow?"模拟 · 测试通过":"模拟 · 已拒绝");
-            else run.decide(request.id,allow);
-            update(t);
+            if(current!==t || t.state!=="review") return;
+            if(owner.demo) finish(t,allow?"done":"blocked",allow?"模拟 · 测试通过":"模拟 · 已拒绝");
+            else if(run && request===t.requests[0]) run.decide(request.id,allow);
+            update(t,true);
         }
         button(actions,"拒绝",()=>decide(false));
-        button(actions,"允许一次",()=>decide(true),"primary");
-    }
-    if (["done","blocked"].includes(t.state)) {
-        if (!t.handled) button(actions,t.state==="done"?"确认验收":"已知悉",()=>{
-            t.handled = t.state==="done"?"accepted":"acknowledged";
-            update(t);
+        button(actions,"允许一次",event=>{
+            if(event.detail<=1) decide(true);
         },"primary");
-        button(actions,"继续讨论",()=>$("#reply input").focus());
+    }
+    if(t.state==="done" || t.state==="blocked") {
+        if(!t.handled) button(actions,t.state==="done"?"确认验收":"已知悉",()=>{
+            t.handled=t.state==="done"?"accepted":"acknowledged";
+            t.log.push(t.state==="done"?"用户确认验收":"已知悉，仍处于阻塞状态");
+            update(t,true);
+        },"primary");
+        button(actions,t.state==="blocked"?"补充信息":"继续讨论",()=>$("#reply textarea").focus());
         button(actions,"要求修改",()=>{
-            const input = $("#reply input");
-            if (!input.value.startsWith("请修改：")) input.value = "请修改："+input.value;
+            const input=$("#reply textarea");
+            if(!input.value.startsWith("请修改：")) input.value="请修改："+input.value;
+            draft(input,t);
             input.focus();
         });
     }
-    if (run) button(actions,"断开连接",()=>{finish(t,"blocked","已断开，执行结果未知");update(t)});
+    if(run) button(actions,"断开连接",()=>{finish(t,"blocked","已断开，执行结果未知");update(t)});
+    if(owner.demo && t.state==="active")
+        button(actions,"模拟执行完成",()=>{finish(t,"done","模拟 · 已生成示例结果");update(t)});
+    if(db.inbox && visible.some(x=>x.t!==t)) button(actions,"下一条 ›",next);
 }
-function update(t) {
-    t.updated = Date.now();
-    if (!t.requests && runs.has(t.id)) {
+function update(t,advance=false) {
+    const index=visible.findIndex(x=>x.t===t);
+    const following=visible[(index+1)%visible.length];
+    t.updated=Date.now();
+    t.times??=Array(Math.max(0,t.log.length-1)).fill(null);
+    while(t.times.length<t.log.length) t.times.push(t.updated);
+    if(!t.requests && runs.has(t.id)) {
         post("stop","",runs.get(t.id).key);
         runs.delete(t.id);
     }
-    save();
-    render();
-    if (current===t) detail();
-    else if (current && db.inbox) $("#next").disabled = !visible.some(x=>x.task!==current);
+    save();render();
+    if(db.inbox && advance && current===t && !visible.some(x=>x.t===t)) {
+        if(visible.length) {
+            const item=visible.find(x=>x.t===following?.t) || visible[0];
+            inspect(item.t,item.s);
+        } else { clearDetail();render() }
+    }
+}
+function start(s,existing,prompt) {
+    const t=existing || {id:uid(),title:prompt.slice(0,64),log:[],times:[]};
+    if(runs.has(t.id)) return;
+    s.tasks=[t,...s.tasks.filter(x=>x!==t)];
+    delete t.handled;
+    if(s.demo) {
+        t.state="review";
+        t.log.push("你 · "+prompt,"模拟 · 等待审批");
+    } else {
+        const key=uid();
+        post("start",s.cwd,key);
+        const run=new Run(t,s.cwd,prompt,msg=>post("send",JSON.stringify(msg),key));
+        run.key=key;
+        runs.set(t.id,run);
+    }
+    update(t,!!existing);
+    if(!existing) {
+        tab="tasks";folded.clear();$("#filter").value="";
+        inspect(t,s);
+    }
 }
 function submit(e) {
     e.preventDefault();
-    const input = e.target.querySelector("input");
-    const prompt = input.value.trim();
-    if (!prompt) return;
-    const s = e.target.id==="reply" ? owner : space;
-    const t = e.target.id==="reply" ? current : {id:uid(),title:prompt,log:[]};
-    if (!t || !s || prompt==="请修改：") return;
-    if (runs.has(t.id)) return;
-    input.value = "";
-    s.tasks = [t,...s.tasks.filter(x=>x!==t)];
-    delete t.handled;
-    if (s.demo) {
-        t.state = "review";
-        t.log.push("你 · "+prompt,"模拟 · 等待审批");
-    } else {
-        // A delayed pipe callback must never close a newer turn of the same task.
-        const key = uid();
-        post("start",s.cwd,key);
-        const run = new Run(t,s.cwd,prompt,msg=>post("send",JSON.stringify(msg),key));
-        run.key = key;
-        runs.set(t.id,run);
-    }
-    update(t);
+    const input=e.target.querySelector("textarea"), prompt=input.value.trim();
+    const reply=e.target.id==="reply";
+    const s=reply?owner:space, t=reply?current:null;
+    if(!s || !prompt || prompt==="请修改：" || (reply && (!t || t.state==="review" || runs.has(t.id)))) return;
+    input.value="";
+    delete (t || s).draft;
+    start(s,t,prompt);
 }
-$("#composer").onsubmit = $("#reply").onsubmit = submit;
-
+$("#composer").onsubmit=$("#reply").onsubmit=submit;
+document.onkeydown=e=>{
+    if(e.isComposing) return;
+    if(e.key==="Enter" && e.target.id!=="name" && !e.shiftKey) {
+        if(e.target.form) {e.preventDefault();e.target.form.requestSubmit()}
+        if(e.target.matches("#find input")) {e.preventDefault();$("#results button")?.click()}
+    }
+    if($("dialog[open]")) return;
+    if(e.key==="Escape") {
+        if(document.body.classList.contains("drawer")) sidebar();
+        else $("#close").click();
+    }
+    if((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==="k") {e.preventDefault();$("#search").click()}
+};
+function navigate(action) {
+    $("dialog[open]")?.close();
+    if(action==="inbox") showInbox();
+    if(action==="spaces" && db.inbox) select(space);
+    if(action==="sidebar") sidebar();
+    if(action==="search") $("#search").click();
+    if(action==="transfer") { if(db.inbox) select(space); transfer() }
+}
 window.receive = (kind,value,key)=>{
+    if (kind==="navigate") return navigate(value);
     if (kind==="load") {
         try {
             db = value ? restore(JSON.parse(value)) : {version:1,spaces:[]};
             select(db.spaces.find(s=>s.id===db.selected) || db.spaces[0],db.inbox===true);
         } catch (e) { warn("无法载入，已停止写入 · "+e.message); return; }
+        splitter("#resizeSide","leftWidth","--left",true);
+        splitter("#drag","width","--rail",false);
         $("aside").inert = $("main").inert = false;
+        post("ready");
     } else if (kind==="folder") {
         folder = $("#folder").textContent = value;
         check();

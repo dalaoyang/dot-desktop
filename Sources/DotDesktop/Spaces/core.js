@@ -30,8 +30,14 @@ function validate(db) {
             !s.parts.some(k => k === "list" || k === "board") ||
             !Array.isArray(s.docs) || !s.docs.every(d => typeof d === "string" && d.startsWith("/")) ||
             !Array.isArray(s.tasks)) throw Error("工作台定义无效");
+        if ((s.notes != null && (!Array.isArray(s.notes) ||
+                !s.notes.every(n=>typeof n.title==="string" && typeof n.body==="string"))) ||
+            (s.draft != null && typeof s.draft!=="string")) throw Error("文档或草稿无效");
         for (const t of s.tasks) {
             id(t.id);
+            if ((t.draft != null && typeof t.draft!=="string") ||
+                (t.times != null && (!Array.isArray(t.times) || !t.times.every(x=>x===null || Number.isSafeInteger(x)))))
+                throw Error("时间线或草稿无效");
             if ((t.handled != null && !["accepted","acknowledged"].includes(t.handled)) ||
                 (t.updated != null && (!Number.isSafeInteger(t.updated) || t.updated < 0 || t.updated > 8640000000000000)) ||
                 !Object.hasOwn(phases,t.state) || typeof t.title !== "string" ||

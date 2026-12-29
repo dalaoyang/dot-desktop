@@ -6,39 +6,81 @@
 <link rel="stylesheet" href="style.css">
 <body>
 <aside>
-  <header>Spaces <button id="add" title="新建空间" aria-label="新建空间">＋</button></header>
-  <button id="inbox"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 5 4h10l3 7v5H2zM2 11h5l1.5 2h3l1.5-2h5"/></svg>AI Inbox<span class="grow"></span><b>0</b></button>
-  <small class="section-title">工作空间</small>
+  <header>工作空间 <button id="add" title="新建空间" aria-label="新建空间">＋</button></header>
   <nav></nav>
-  <button id="sample">体验 HERA 示例</button>
+  <header>最近任务</header><div id="recent"></div>
+  <div class="grow"></div>
+  <button id="sample">＋ 体验 HERA 示例</button>
 </aside>
+<div id="resizeSide" tabindex="0" role="separator" aria-label="调整工作空间导航宽度"></div>
+<button id="veil" aria-label="收起空间导航"></button>
 <main>
   <output hidden></output>
+  <header id="local" hidden>
+    <button id="side">侧栏</button><button id="home">Spaces</button><button id="inbox">Inbox <b>0</b></button>
+    <span class="grow"></span><button id="search">搜索 ⌘K</button><button id="theme">明暗</button>
+  </header>
   <section id="empty"><h1>为一个目标，留一处空间</h1>
     <p>把任务、文档和与 Codex 的讨论放在一起。</p>
     <button class="primary" id="create">新建空间</button>
     <button id="demo">打开合成示例</button>
   </section>
   <section id="queue" hidden>
-    <header><h1>待处理</h1><span class="grow"></span><small id="running"></small></header>
+    <header><h1>AI Inbox</h1><b id="count"></b><span class="grow"></span><small id="running"></small><button id="next">下一条 ›</button></header>
     <div class="filters">
       <select id="scope" aria-label="按空间筛选"></select>
       <select id="status" aria-label="按状态筛选"><option value="">全部状态</option><option value="review">等待审批</option><option value="done">待验收</option><option value="blocked">阻塞或异常</option></select>
       <select id="period" aria-label="按时间筛选"><option value="">全部时间</option><option value="1">最近 24 小时</option><option value="7">最近 7 天</option></select>
       <span class="grow"></span><small id="total"></small>
     </div>
-    <div id="items"></div>
+    <div class="scroll" id="items"></div>
   </section>
   <section id="workspace" hidden>
-    <header><h1></h1><small id="mode"></small><span class="grow"></span><button id="edit">管理空间</button></header>
+    <header><h1></h1><small id="mode"></small><span class="grow"></span><button id="edit">管理空间</button><button id="new" class="primary">＋ 新任务</button></header>
     <div id="path"></div>
-    <div id="stats"></div>
-    <header id="tools"><strong>任务</strong><span class="grow"></span><div id="views"></div></header>
-    <div id="tasks"></div>
-    <div id="links"></div>
+    <div class="filters">
+      <button id="tasksTab">任务</button><button id="docsTab">文档</button><button id="activityTab">活动</button>
+      <span class="grow"></span><select id="filter" aria-label="筛选任务"></select><div id="views"></div>
+    </div>
+    <div id="tasks" class="scroll"></div>
   </section>
-  <form id="composer" hidden><input required placeholder="交给 Codex 一项新任务…" maxlength="12000"><button class="primary">发起任务</button></form>
+  <form id="composer" hidden>
+    <textarea required rows="2" aria-label="新任务内容" maxlength="12000"></textarea>
+    <footer><button type="button" id="reference">引用文档</button><small id="policy"></small><span class="grow"></span><button class="primary">发起任务 ↑</button></footer>
+  </form>
 </main>
+<section id="detail" hidden>
+  <div id="drag" role="separator" aria-label="调整任务详情宽度" tabindex="0"></div>
+  <header><strong></strong><span class="grow"></span><button id="source">原任务</button><button id="expand" title="展开或还原">⤢</button><button id="close" aria-label="关闭详情">×</button></header>
+  <div class="scroll" id="history">
+    <div id="state"></div><h2></h2>
+    <h3>执行时间线 <small></small></h3><article></article>
+    <div id="actions"></div>
+  </div>
+  <form id="reply"><textarea rows="2" required maxlength="12000" aria-label="回复" placeholder="继续讨论，或提出修改意见…"></textarea>
+    <footer><small></small><span class="grow"></span><button class="primary">发送 ↑</button></footer></form>
+</section>
+<dialog id="find">
+  <header><h2>搜索工作空间与任务</h2><span class="grow"></span><button class="dismiss">关闭</button></header>
+  <input type="search" placeholder="任务名、工作空间或记录关键词" maxlength="200">
+  <div id="results"></div>
+</dialog>
+<dialog id="transfer">
+  <header><h2>转为工作空间任务</h2><span class="grow"></span><button class="dismiss">取消</button></header>
+  <p>请手动输入或粘贴文字。不会读取 Dot 对话。仅确认后提交以下内容。</p>
+  <select aria-label="目标空间"></select>
+  <textarea maxlength="12000" rows="7" placeholder="粘贴要处理的文字…"></textarea>
+  <p id="destination"></p>
+  <footer><button class="primary" id="confirm"></button></footer>
+</dialog>
+<dialog id="notes">
+  <header><h2>空间笔记</h2><span class="grow"></span><button class="dismiss">关闭</button></header>
+  <input placeholder="标题" maxlength="80"><textarea rows="9" placeholder="记录背景或项目约定" maxlength="8000"></textarea>
+  <footer><button id="saveNote" class="primary">保存</button><button id="cite">插入任务草稿</button></footer>
+</dialog>
+<dialog id="refs"><header><h2>引用空间文档</h2><span class="grow"></span><button class="dismiss">关闭</button></header>
+  <p>笔记会插入全文，本地文件仅插入路径。发送前请核对草稿。</p><div></div>
+</dialog>
 <dialog id="settings">
   <h2>新建工作空间</h2>
   <label id="description">描述你的工作台<textarea rows="3" placeholder="帮我创建一个 HERA 研发工作台，展示正在进行、等待审核、已完成和阻塞的任务"></textarea></label>
@@ -48,13 +90,6 @@
   <button id="choose">选择项目文件夹…</button>
   <p id="hint">按关键词生成布局，可手动调整。仅在发起任务时启动本机 Codex，默认只读，提权需审批。</p>
   <footer><button class="danger" id="remove">删除空间</button><span class="grow"></span><button id="cancel">取消</button><button id="save" class="primary">创建</button></footer>
-</dialog>
-<dialog id="detail">
-  <header><strong></strong><span class="grow"></span><button id="source">原任务</button><button id="next">下一条</button><button id="close">关闭</button></header>
-  <h3></h3>
-  <article></article>
-  <div id="actions"></div>
-  <form id="reply"><input required maxlength="12000" placeholder="继续这次讨论…"><button class="primary">发送</button></form>
 </dialog>
 <script src="core.js"></script>
 <script src="app.js"></script>

@@ -1,5 +1,7 @@
 # Spaces 实验版
 
+> 此文记录早期实验。当前单窗口操作与构建请看 [Preview 3](Docs/Preview3.md)。
+
 [AI Inbox 跨空间待处理与验收说明](Docs/Inbox.md)
 
 分支 `experiment/spaces`。默认仍启动 Dot。选择「文件 → 工作空间…」或按 ⌘2，按 ⌘1 返回聊天。关闭工作台窗口保留后台连接，退出应用会终止本应用启动的 App Server 进程。断开连接不能保证外部操作已停止。
