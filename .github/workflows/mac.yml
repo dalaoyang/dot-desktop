@@ -1,5 +1,13 @@
 name: macOS
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      cross_build:
+        description: Build arm64 on macOS 26 Intel if arm64 runners are unavailable
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -7,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.cross_build && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -20,7 +28,8 @@ jobs:
           swift --version
       - run: swift test --jobs 2
       - run: Scripts/build.sh
-      - run: Scripts/smoke.sh
+      - if: runner.arch == 'ARM64'
+        run: Scripts/smoke.sh
       - uses: actions/upload-artifact@v7
         with:
           name: Dot-Desktop-arm64-${{ github.sha }}
@@ -28,4 +37,4 @@ jobs:
           if-no-files-found: error
           archive: false
       - if: always()
-        run: echo "arm64 · $GITHUB_SHA · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "arm64 from $RUNNER_ARCH · $GITHUB_SHA · ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

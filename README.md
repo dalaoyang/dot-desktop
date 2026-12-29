@@ -53,3 +53,5 @@ Codex Cloud 在 Linux 上可用 Swift 6.2 执行 `swift test --jobs 2` 和 `swif
 | 2 | 断网重载后恢复网络并重试，验证登录失效时可重新认证 | NOT_RUN |
 | 2 | 切换明暗、全屏、缩放、置顶、最小化、隐藏、关窗和 Dock 唤起。移动窗口并 ⌘Q 重启，核对位置、大小、设置和会话 | NOT_RUN |
 | 2 | 修改名称、导入 PNG 和 ICNS、恢复图标、检查重新打包后的 Dock 名称，测试热键切换、冲突、禁用及重启保留 | NOT_RUN |
+
+如 GitHub 的 macos-26 运行器容量不足，可在 Run workflow 勾选 cross_build，使用 macos-26-intel 和同版本 Xcode 运行原生单元测试并交叉编译 arm64 包。此时跳过启动检查，摘要显示构建主机为 X64。默认推送仍在 macos-26 验证。
