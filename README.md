@@ -1,0 +1,55 @@
+# Dot Desktop
+
+面向 macOS 26 和 Apple Silicon 的独立 ChatGPT Dot 网页容器，非 OpenAI 官方客户端。启动时打开 [ChatGPT Dot](https://chatgpt.com/dots)。聊天、历史、流式回复、任务与审批由官方页面提供。应用没有创建 Agent 的逻辑，无需模型密钥、后端或 Chrome 进程。
+
+**真实账号登录仍待验证。** 请先完成下面的登录检查，再决定是否长期使用。如果官方或身份提供商拒绝嵌入式浏览器、出现验证循环或企业 SSO 无法返回，请在「文件」菜单选择「在默认浏览器打开 Dot」，在受支持的浏览器中访问官方页面。浏览器登录不会回传至应用。此时独立容器的登录验收仍未通过。请勿复制 Cookie 或绕过验证。
+
+## 安装和首次运行
+
+1. 从 [Actions](https://github.com/dalaoyang/dot-desktop/actions/workflows/mac.yml) 选择目标提交的成功构建，在 Artifacts 下载 `Dot Desktop.app.zip`。GitHub 可能要求登录，过期后可手动重跑工作流。
+2. 解压，退出旧版本，复制应用至「应用程序」并启动。此开发版使用 ad hoc 签名，未公证。若 Gatekeeper 拦截，建议审核源码并本地构建，或按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 判断是否信任来源。无需关闭系统安全机制。
+3. 确认登录域名，按官方页面提示使用与已有 Dot 相同的账户和工作区。若登录后落在首页，按 ⌘0 回到 Dot。先核对已有历史，避免误建新助手。会话过期时按页面提示重新认证。
+4. ⌘1 唤起窗口，⌘R 重载，⌘, 打开设置。⌘W 关闭窗口后进程保留，点击 Dock 图标再次显示。⌘M 最小化，⌘H 隐藏，⌘Q 退出。默认全局快捷键 ⌃⌥D，可换为 ⌃⌥K、⌃⌥J、⌃⌥Space 或关闭。使用系统热键注册，无需键盘监听。若注册失败请换一组。
+
+## 个性化
+
+设置里的名称修改窗口标题，留空恢复 Dot Desktop。导入 PNG 或 ICNS 后可预览，应用通过 NSApplication 更新运行中的 Dock 图标。退出后的固定图标、Finder 图标和系统缓存可能仍显示默认图标。恢复默认会删除应用保存的图标副本。
+
+Dock 名称由 macOS 结合应用包名称和元数据决定。要使用自己的名称，运行 `DOT_NAME="Kaka" Scripts/build.sh`。脚本会在签名前设置包名、CFBundleName 和 CFBundleDisplayName。退出旧实例，安装新包并重新启动，必要时移除旧的 Dock 固定项再固定新版。保留同一 Bundle ID，请只安装一个版本。窗口标题可在设置中单独指定。运行时不修改已签名的包。
+
+## 开发和验证
+
+直接用 Xcode 26.3 打开 Package.swift 即可生成 SwiftPM 方案。无第三方包。为验证完整菜单、图标和会话，使用脚本打包后运行。
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+swift test --jobs 2
+Scripts/build.sh
+ditto -x -k "dist/Dot Desktop.app.zip" dist/local
+open "dist/local/Dot Desktop.app"
+```
+
+若 Xcode 安装路径不同，按实际路径调整。脚本会打印新生成的应用路径，也可以直接打开它。正式外部分发另需 Developer ID 签名、Hardened Runtime、公证和装订。本项目不申请证书或修改开发者账户。
+
+- `Sources/DotDesktop` 用 SwiftUI 提供设置与状态界面，AppKit 管理单窗口、位置保存和热键。WKWebView 使用本应用默认持久化网站数据存储，登录能否跨重启取决于服务端策略与 Cookie 有效期。不会导入浏览器数据。关闭窗口会保留当前网页，退出后重新打开固定入口。
+- `Browser.swift` 保留 WebKit 的 TLS 与认证处理，提供弹窗、文件选择、下载另存及网页对话框。已有文件不会被覆盖。网页内的错误和审批由网站显示，主页面导航失败可重试。断网期间已有页面的消息重连由网站负责。
+- `Sources/DotCore` 定义名称规则和顶层导航策略。官方域名及部分身份提供商在应用内打开，其他 HTTP(S) 链接交给默认浏览器，自动跳转会要求确认。未列出的企业登录或外部附件地址可能转到浏览器。自定义协议默认阻止。
+- 偏好保存在 UserDefaults，图标保存在用户 Application Support 下。此版本未启用 App Sandbox。项目不记录网页内容、授权令牌或附件，不向 CI 传递个人资料。勿提交本机网站数据、截图或真实对话日志。
+
+Codex Cloud 在 Linux 上可用 Swift 6.2 执行 `swift test --jobs 2` 和 `swiftc -parse Sources/DotDesktop/*.swift`。前者仅测试可移植逻辑，后者仅检查语法。推送后在 macos-26 上依次运行 Swift 测试、arm64 Release 打包、签名与归档检查和启动检查。启动检查仅在干净的 CI 机器运行，解压后启动进程并检查六秒后仍存活，不输入账户信息。工作流摘要记录提交和结果。仅构建与检查成功后上传压缩包。
+
+## 分阶段验收记录
+
+第一阶段 [40e3458](https://github.com/dalaoyang/dot-desktop/actions/runs/52474852592) 已通过 macOS 编译、arm64 架构检查和签名验证并上传最小应用。第二阶段增加原生交互与测试。各版本以对应 Actions 运行记录为准。CI 成功无法证明账号或服务可用。
+
+以下项目均需在目标 Mac 上手工执行。验证时只记录结果，不附个人数据。
+
+| 阶段 | 操作及预期 | 状态 |
+| --- | --- | --- |
+| 1 | 退出 Chrome、Safari、Codex，启动应用并确认显示官方 Dot 页面。重新打开并退出这些应用，对话窗口仍可用 | NOT_RUN |
+| 1 | 用原账号走完官方登录和多因素验证，确认已有 Dot 及历史可见 | NOT_RUN |
+| 2 | 发送无敏感信息的消息，观察流式回复、长对话滚动、历史和任务状态，核对审批可拒绝或确认且不会自动执行 | NOT_RUN |
+| 2 | 上传临时文件、下载到新路径、取消另存，验证外链打开默认浏览器且对话仍在 | NOT_RUN |
+| 2 | 断网重载后恢复网络并重试，验证登录失效时可重新认证 | NOT_RUN |
+| 2 | 切换明暗、全屏、缩放、置顶、最小化、隐藏、关窗和 Dock 唤起。移动窗口并 ⌘Q 重启，核对位置、大小、设置和会话 | NOT_RUN |
+| 2 | 修改名称、导入 PNG 和 ICNS、恢复图标、检查重新打包后的 Dock 名称，测试热键切换、冲突、禁用及重启保留 | NOT_RUN |
