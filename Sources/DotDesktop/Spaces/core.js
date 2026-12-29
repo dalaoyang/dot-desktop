@@ -32,7 +32,9 @@ function validate(db) {
             !Array.isArray(s.tasks)) throw Error("工作台定义无效");
         for (const t of s.tasks) {
             id(t.id);
-            if (!Object.hasOwn(phases,t.state) || typeof t.title !== "string" ||
+            if ((t.handled != null && !["accepted","acknowledged"].includes(t.handled)) ||
+                (t.updated != null && (!Number.isSafeInteger(t.updated) || t.updated < 0 || t.updated > 8640000000000000)) ||
+                !Object.hasOwn(phases,t.state) || typeof t.title !== "string" ||
                 !Array.isArray(t.log) || !t.log.every(x => typeof x === "string") ||
                 (t.thread && typeof t.thread !== "string")) throw Error("任务数据无效");
         }
@@ -40,7 +42,25 @@ function validate(db) {
     return db;
 }
 
+// The inbox holds references only. One task can have several outstanding requests.
+function inbox(db) {
+    const rows = [];
+    let active = 0;
+    for (const owner of db.spaces) {
+        for (const task of owner.tasks) {
+            if (["active","pending"].includes(task.state)) { active++; continue; }
+            if (task.state === "done" && task.handled === "accepted") continue;
+            if (task.state === "blocked" && task.handled === "acknowledged") continue;
+            rows.push({owner,task});
+        }
+    }
+    rows.sort((a,b)=>(b.task.updated || 0)-(a.task.updated || 0));
+    return {active,rows};
+}
+
 function finish(task, state, message) {
+    delete task.handled;
+    task.updated = Date.now();
     task.state = state;
     task.log.push(message);
     delete task.requests;
@@ -60,6 +80,11 @@ function restore(db) {
 class Run {
     constructor(task,cwd,prompt,send) {
         Object.assign(this,{task,cwd,prompt,send});
+        this.seen = new Set();
+        this.responses = new Set();
+        this.early = [];
+        delete task.handled;
+        task.updated = Date.now();
         task.state = "pending";
         task.requests = [];
         task.log.push("你 · " + prompt);
@@ -67,6 +92,7 @@ class Run {
     }
     decide(id,allow) {
         const t = this.task;
+        if (!t.requests) return;
         const index = t.requests.findIndex(r => r.id === id);
         if (index < 0) return;
         this.send({id,result:{decision:allow ? "accept" : "decline"}});
@@ -75,6 +101,7 @@ class Run {
     }
     remove(id) {
         const t = this.task;
+        this.seen.add(id);
         t.requests = t.requests.filter(r => r.id !== id);
         if (!t.requests.length && t.state === "review") t.state = "active";
     }
@@ -82,6 +109,8 @@ class Run {
         const t = this.task;
         if (!t.requests) return;
         if (!method) {
+            if (this.responses.has(id)) return;
+            this.responses.add(id);
             if (error) return finish(t,"blocked",error.message);
             if (id === 1) {
                 this.send({method:"initialized"});
@@ -98,32 +127,53 @@ class Run {
                 this.send({id:3,method:"turn/start",params:{threadId:t.thread,input:[{type:"text",text:this.prompt}]}});
             } else if (id === 3) {
                 this.turn = result.turn.id;
+                if (!this.turn) return finish(t,"blocked","缺少本轮执行标识");
+                for (const event of this.early.splice(0)) this.receive(event);
             }
             return;
         }
-        if (method === "turn/started" && p.threadId === t.thread && !this.turn) this.turn = p.turn.id;
+        // Resume can replay notifications. Only the turn/start response binds this run.
+        if (!this.turn && this.responses.has(2) && p.threadId === t.thread &&
+            (p.turnId || p.turn?.id || method === "serverRequest/resolved")) {
+            this.early.push({id,method,params:p});
+            return;
+        }
         const matches = t.thread && p.threadId === t.thread && this.turn &&
-            (p.turnId ?? p.turn?.id) === this.turn;
+            (p.turnId ?? p.turn?.id) === this.turn &&
+            (!p.turn || p.turn.id === this.turn);
         if (id != null) {
+            if (this.seen.has(id)) return;
+            if (matches) this.seen.add(id);
             const command = method === "item/commandExecution/requestApproval" && p.command;
             const file = method === "item/fileChange/requestApproval" && this.changes?.get(p.itemId);
             if (!matches || (!command && !file) || p.grantRoot || p.networkApprovalContext ||
                 (p.kind && p.kind !== "command")) {
                 this.send({id,error:{code:-32601,message:"Unsupported request"}});
-                t.log.push("未授权 · " + method);
+                if (matches) t.log.push("未授权 · " + method);
                 return;
             }
             t.requests.push({id,text:[p.reason,p.cwd,command || file].filter(Boolean).join("\n")});
             t.state = "review";
             return;
         }
-        if (method === "serverRequest/resolved" && p.threadId === t.thread) return this.remove(p.requestId);
+        if (method === "serverRequest/resolved" && p.threadId === t.thread && this.turn &&
+            (!p.turnId || p.turnId === this.turn)) {
+            if (t.requests.some(request=>request.id===p.requestId)) {
+                this.expired = true;
+                t.log.push("审批已撤回或过期，未在本地决定");
+            }
+            return this.remove(p.requestId);
+        }
         if (!matches) return;
         if (method === "turn/started") {
+            if (t.state !== "pending") return;
             t.state = "active";
             t.log.push("Codex 已开始执行");
         } else if (method === "item/started" || method === "item/completed") {
             const item = p.item;
+            this.items ??= new Set();
+            if (item.id && this.items.has(method + item.id)) return;
+            if (item.id) this.items.add(method + item.id);
             if (item.type === "fileChange") {
                 this.changes ??= new Map();
                 this.changes.set(item.id,JSON.stringify(item.changes,null,2));
@@ -132,11 +182,14 @@ class Run {
             else if (item.type === "commandExecution" || item.type === "fileChange")
                 t.log.push((item.status || item.type) + " · " + (item.command || item.changes.map(x=>x.path).join(", ")));
         } else if (method === "error") {
-            t.log.push((p.willRetry ? "正在重试 · " : "错误 · ") + p.error.message);
+            if (!p.willRetry) return finish(t,"blocked",p.error.message);
+            t.log.push("正在重试 · " + p.error.message);
         } else if (method === "turn/completed") {
-            const ok = p.turn.status === "completed";
+            if ((this.expired || t.requests.length) && p.turn.status === "completed")
+                return finish(t,"blocked","审批已失效，执行结果需要核实");
+            const ok = p.turn.status === "completed" && !p.turn.error;
             finish(t,ok ? "done":"blocked",ok ? "本轮已完成" : p.turn.error?.message || p.turn.status);
         }
     }
 }
-if (typeof module !== "undefined") module.exports = {describe,validate,restore,Run};
+if (typeof module !== "undefined") module.exports = {describe,validate,restore,Run,inbox};

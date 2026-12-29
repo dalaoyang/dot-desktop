@@ -71,3 +71,23 @@ article div {padding:10px 0; border-top:1px solid var(--edge)}
 #actions {margin:12px 0; flex-wrap:wrap}
 pre {width:100%; max-height:18vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--wash); padding:10px}
 .queue {grid-column:1/-1}
+
+#inbox,.filters,.state {display:flex; align-items:center; gap:8px}
+#inbox {background:transparent; border-color:transparent; font-weight:600; padding:9px}
+#inbox:hover {background:var(--edge)}
+#inbox b {font-size:12px; min-width:21px; border-radius:12px; color:white; background:#236dc6; font-variant-numeric:tabular-nums}
+.section-title {font-size:12px; font-weight:600; margin:22px 9px 5px}
+#queue {overflow:auto; padding:25px 0}
+.filters {padding:20px 0 13px; border-bottom:1px solid var(--edge)}
+select {font:inherit; font-size:13px; color:inherit; background:var(--paper); border:1px solid var(--edge); border-radius:6px; padding:4px 8px; max-width:32%}
+.entry {display:grid; grid-template-columns:92px minmax(0,1fr) minmax(94px,19%) 100px 12px; gap:12px; padding:16px 5px; align-items:center; text-align:left; width:100%; border:none; border-bottom:1px solid var(--edge); border-radius:0}
+.entry:hover {background:var(--wash)}
+.summary {display:grid; gap:4px}
+.summary strong {font-size:14px; font-weight:550}
+.summary strong,.summary small,.origin,#detail header strong {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.entry time,.arrow,.origin {color:var(--muted)}
+.entry time {text-align:right; font-size:12px; font-variant-numeric:tabular-nums}
+.arrow {font-size:19px}
+#detail h3 {font-size:15px; max-height:8vh; overflow:auto; overflow-wrap:anywhere}
+#detail header button {flex:none}
+#detail[open] {max-height:90vh; overflow:auto}

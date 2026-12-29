@@ -4,6 +4,7 @@ const native = window.webkit?.messageHandlers.spaces;
 const uid = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 const runs = new Map();
 const drafts = new Map();
+const replies = new Map();
 let db, space, current, layout, editing, folder;
 function post(op,value="",key="") { native?.postMessage({op,value,key}); }
 function el(parent,tag,text,cls="") {
@@ -27,7 +28,59 @@ function save() {
     if (native) post("save",json);
     else localStorage.setItem("spaces-v1",json);
 }
-function select(s) {
+const labels = {review:"等待审批",done:"待验收",blocked:"阻塞或异常"};
+let owner, visible = [], following;
+function reason(t) {
+    if (t.state==="review") return t.requests?.[0]?.text || t.log.at(-1);
+    if (t.state==="blocked") return t.log.at(-1);
+    return t.log.at(-1)==="本轮已完成" ? "本轮已完成，请检查结果" : t.log.at(-1);
+}
+function renderInbox() {
+    const {active,rows} = inbox(db);
+    $("#inbox b").textContent = rows.length;
+    $("#inbox").classList.toggle("selected",!!db.inbox);
+    $("#queue").hidden = !db.inbox;
+    if (!db.inbox) return;
+    $("#running").textContent = active ? active+" 项后台任务" : "暂无后台任务";
+    const scope = $("#scope");
+    const previous = scope.value;
+    scope.replaceChildren(new Option("全部空间",""));
+    for (const s of db.spaces) scope.add(new Option((s.demo?"示例 · ":"")+s.name,s.id));
+    if (db.spaces.some(s=>s.id===previous)) scope.value = previous;
+    const status = $("#status").value, days = Number($("#period").value);
+    visible = rows.filter(({owner:s,task:t})=>
+        (!scope.value || scope.value===s.id) && (!status || status===t.state) &&
+        (!days || t.updated >= Date.now()-days*86400000));
+    $("#total").textContent = visible.length+" 项";
+    const root = $("#items");
+    root.replaceChildren();
+    if (!visible.length) el(root,"p",rows.length?"没有符合筛选条件的事项":"全部处理完了");
+    for (const {owner:s,task:t} of visible) {
+        const row = button(root,"",()=>inspect(t,s),"entry "+t.state);
+        const state = el(row,"span","","state");
+        el(state,"i","");
+        state.append(labels[t.state]);
+        const body = el(row,"span","","summary");
+        el(body,"strong",t.title);
+        el(body,"small",reason(t));
+        el(row,"span",(s.demo?"示例 · ":"")+s.name,"origin");
+        const date = t.updated ? new Date(t.updated) : null;
+        const time = el(row,"time",date ? date.toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}) : "时间未知");
+        time.title = date?.toLocaleString() || "旧记录没有时间";
+        el(row,"span","›","arrow");
+    }
+}
+$("#inbox").onclick = ()=>{db.inbox=true;save();render()};
+for (const id of ["#scope","#status","#period"]) $(id).onchange = renderInbox;
+$("#next").onclick = ()=>{
+    const next = visible.find(x=>x.task===following && x.task!==current) ||
+        visible.find(x=>x.task!==current);
+    if (next) inspect(next.task,next.owner);
+};
+$("#source").onclick = ()=>{select(owner);detail()};
+
+function select(s,showInbox=false) {
+    db.inbox = showInbox;
     if (space) drafts.set(space.id,$("#composer input").value);
     space = s;
     db.selected = s?.id;
@@ -37,15 +90,17 @@ function select(s) {
     render();
 }
 function render() {
+    renderInbox();
     $("nav").replaceChildren();
     for (const s of db.spaces) {
-        const b = button($("nav"),"",()=>select(s),space===s?"selected":"");
+        const b = button($("nav"),"",()=>select(s),!db.inbox && space===s?"selected":"");
         el(b,"span",(s.demo?"示例 · ":"")+s.name);
         const count = s.tasks.filter(t=>t.state==="review").length;
         if (count) el(b,"small",count+" 待审");
     }
-    $("#empty").hidden = !!space;
-    $("#workspace").hidden = $("#composer").hidden = !space;
+    $("#empty").hidden = !!space || db.inbox;
+    $("#workspace").hidden = $("#composer").hidden = !space || db.inbox;
+    if (db.inbox) return;
     if (!space) return;
     $("#workspace h1").textContent = space.name;
     $("#mode").textContent = space.demo?"合成示例 · 不执行":"Codex";
@@ -112,7 +167,7 @@ function example() {
         ["review","验证离线缓存修复","等待运行单元测试"],
         ["done","整理发布说明","已整理三项修复和升级步骤。"],
         ["blocked","同步接口定义","缺少测试环境地址"]
-    ]) s.tasks.push({id:uid(),title,state,log:["你 · "+title,"模拟 · "+info]});
+    ]) s.tasks.push({id:uid(),title,state,updated:Date.now(),log:["你 · "+title,"模拟 · "+info]});
     db.spaces.push(s);
     select(s);
 }
@@ -182,18 +237,29 @@ $("#save").onclick = ()=>{
     select(s);
 };
 
-function inspect(t) {
+function inspect(t,s=space) {
+    if (current) replies.set(current.id,$("#reply input").value);
+    owner = s;
+    following = visible[(visible.findIndex(x=>x.task===t)+1)%visible.length]?.task;
     current = t;
-    $("#reply input").value = "";
-    $("#detail").showModal();
+    $("#reply input").value = replies.get(t.id) || "";
+    if (!$("#detail").open) $("#detail").showModal();
     detail();
 }
 $("#close").onclick = ()=>$("#detail").close();
-$("#detail").onclose = ()=>{ current=null; };
+$("#detail").onclose = ()=>{
+    if ($("#detail").open) return;
+    if (current) replies.set(current.id,$("#reply input").value);
+    current=null;
+};
 function detail() {
     const t = current;
     if (!t) return;
-    $("#detail strong").textContent = space.name+" · "+(space.demo?"合成示例 · ":"")+phases[t.state];
+    $("#next").hidden = $("#source").hidden = !db.inbox;
+    $("#next").disabled = !visible.some(x=>x.task!==t);
+    $("#detail h3").textContent = t.title;
+    const state = t.handled==="accepted"?"已验收":t.handled==="acknowledged"?"阻塞 · 已知悉":labels[t.state] || phases[t.state];
+    $("#detail strong").textContent = owner.name+" · "+(owner.demo?"合成示例 · ":"")+state;
     const log = $("article");
     log.replaceChildren();
     t.log.forEach(line=>el(log,"div",line));
@@ -204,39 +270,63 @@ function detail() {
     $("#reply").hidden = !!run || t.state==="review";
     if (t.state==="review") {
         const request = t.requests?.[0];
-        el(actions,"strong",space.demo?"模拟审批":"请核对完整请求，允许后可能超出只读沙箱");
-        el(actions,"pre",space.demo?"模拟请求 · swift test":request.text);
+        el(actions,"strong",owner.demo?"模拟审批":"请核对完整请求，允许后可能超出只读沙箱");
+        el(actions,"pre",owner.demo?"模拟请求 · swift test":request.text);
         function decide(allow) {
-            if (space.demo) finish(t,allow?"done":"blocked",allow?"模拟 · 测试通过":"模拟 · 已拒绝");
+            if (owner.demo) finish(t,allow?"done":"blocked",allow?"模拟 · 测试通过":"模拟 · 已拒绝");
             else run.decide(request.id,allow);
             update(t);
         }
         button(actions,"拒绝",()=>decide(false));
         button(actions,"允许一次",()=>decide(true),"primary");
     }
+    if (["done","blocked"].includes(t.state)) {
+        if (!t.handled) button(actions,t.state==="done"?"确认验收":"已知悉",()=>{
+            t.handled = t.state==="done"?"accepted":"acknowledged";
+            update(t);
+        },"primary");
+        button(actions,"继续讨论",()=>$("#reply input").focus());
+        button(actions,"要求修改",()=>{
+            const input = $("#reply input");
+            if (!input.value.startsWith("请修改：")) input.value = "请修改："+input.value;
+            input.focus();
+        });
+    }
     if (run) button(actions,"断开连接",()=>{finish(t,"blocked","已断开，执行结果未知");update(t)});
 }
 function update(t) {
-    if (!t.requests && runs.delete(t.id)) post("stop","",t.id);
+    t.updated = Date.now();
+    if (!t.requests && runs.has(t.id)) {
+        post("stop","",runs.get(t.id).key);
+        runs.delete(t.id);
+    }
     save();
     render();
     if (current===t) detail();
+    else if (current && db.inbox) $("#next").disabled = !visible.some(x=>x.task!==current);
 }
 function submit(e) {
     e.preventDefault();
     const input = e.target.querySelector("input");
     const prompt = input.value.trim();
     if (!prompt) return;
-    const t = current || {id:uid(),title:prompt,log:[]};
+    const s = e.target.id==="reply" ? owner : space;
+    const t = e.target.id==="reply" ? current : {id:uid(),title:prompt,log:[]};
+    if (!t || !s || prompt==="请修改：") return;
     if (runs.has(t.id)) return;
     input.value = "";
-    space.tasks = [t,...space.tasks.filter(x=>x!==t)];
-    if (space.demo) {
+    s.tasks = [t,...s.tasks.filter(x=>x!==t)];
+    delete t.handled;
+    if (s.demo) {
         t.state = "review";
         t.log.push("你 · "+prompt,"模拟 · 等待审批");
     } else {
-        post("start",space.cwd,t.id);
-        runs.set(t.id,new Run(t,space.cwd,prompt,msg=>post("send",JSON.stringify(msg),t.id)));
+        // A delayed pipe callback must never close a newer turn of the same task.
+        const key = uid();
+        post("start",s.cwd,key);
+        const run = new Run(t,s.cwd,prompt,msg=>post("send",JSON.stringify(msg),key));
+        run.key = key;
+        runs.set(t.id,run);
     }
     update(t);
 }
@@ -246,7 +336,7 @@ window.receive = (kind,value,key)=>{
     if (kind==="load") {
         try {
             db = value ? restore(JSON.parse(value)) : {version:1,spaces:[]};
-            select(db.spaces.find(s=>s.id===db.selected) || db.spaces[0]);
+            select(db.spaces.find(s=>s.id===db.selected) || db.spaces[0],db.inbox===true);
         } catch (e) { warn("无法载入，已停止写入 · "+e.message); return; }
         $("aside").inert = $("main").inert = false;
     } else if (kind==="folder") {
@@ -257,7 +347,7 @@ window.receive = (kind,value,key)=>{
         if (s && !s.docs.includes(value)) {s.docs.push(value);save();render();}
     } else if (kind==="error" && !key) warn("本地存储异常 · "+value);
     else {
-        const run = runs.get(key);
+        const run = Array.from(runs.values()).find(x=>x.key===key);
         if (!run) return;
         const t = run.task;
         const before = [t.thread,t.state,t.log.length,t.requests.length].join("/");
