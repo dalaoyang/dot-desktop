@@ -301,7 +301,8 @@
     const decoration = 'div[aria-hidden="true"][style*="background-image" i]';
     let capture = null;
     function spriteButton(el, area) {
-        if (getComputedStyle(el).backgroundSize !== '800% 1100%' ||
+        if (!el.style.backgroundImage || el.style.backgroundImage === 'none' ||
+            getComputedStyle(el).backgroundSize !== '800% 1100%' ||
             (el.hasChildNodes() && !(capture?.source === el && el.childNodes.length === 1 &&
                 el.firstChild === capture.surface))) return null;
         const r = el.getBoundingClientRect();
@@ -343,7 +344,7 @@
     function validateCapture(id) {
         const c = capture;
         if (!c || c.id !== id || c.path !== location.pathname || !c.surface.matches(':popover-open') ||
-            c.surface.hasChildNodes() || c.source !== avatarSource(avatarContext()) ||
+            c.surface.hasChildNodes() || c.source !== avatarSource(avatarContext()) || c.version !== revision(c.source) ||
             c.button !== spriteButton(c.source, c.content.getBoundingClientRect())) return false;
         const s = getComputedStyle(c.surface);
         const r = c.surface.getBoundingClientRect();
@@ -360,7 +361,7 @@
         } finally { c.surface.style.setProperty('pointer-events', 'none', 'important'); }
     }
 
-    async function prepareCapture(source, content, path) {
+    async function prepareCapture(source, content, path, version) {
         if (capture || !HTMLElement.prototype.showPopover) return null;
         const button = spriteButton(source, content.getBoundingClientRect());
         if (!button) return null;
@@ -378,12 +379,12 @@
             'background-color: rgb(250,250,250) !important; background-image: inherit !important; ' +
             'background-size: inherit !important; background-position: 0% 0% !important; ' +
             'background-repeat: no-repeat !important; left:' + x + 'px !important; top:' + y + 'px !important';
-        capture = { source, content, button, surface, path, rect, id, timer: setTimeout(() => endCapture(id), 1200) };
+        capture = { source, content, button, surface, path, rect, id, version, timer: setTimeout(() => endCapture(id), 1200) };
         try {
             source.append(surface);
             surface.showPopover();
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            if (validateCapture(id)) return { id, rect };
+            if (validateCapture(id)) return { id, rect, version };
         } catch { /* Unsupported or detached surface. */ }
         endCapture(id);
         return null;
@@ -425,8 +426,23 @@
     // A loaded image can be reused until its next load. A canvas can change in
     // place, so sample it once per debounced check and compare bytes natively.
     const versions = new WeakMap();
+    let sprites = new WeakMap();
+    function forgetAvatar() {
+        sprites = new WeakMap();
+        if (capture) endCapture(capture.id);
+    }
     let serial = 0;
     function revision(source) {
+        if (source?.matches(decoration)) {
+            // Compare only the background declaration in this isolated world.
+            // Position/transform animation does not change the tile identity.
+            // Only an opaque generation number crosses the bridge.
+            const style = source.style.backgroundImage;
+            if (sprites.get(source)?.style !== style) {
+                sprites.set(source, { style, version: performance.timeOrigin + '-' + ++serial });
+            }
+            return sprites.get(source)?.version ?? '';
+        }
         if (!(source instanceof HTMLImageElement)) return '';
         if (!versions.has(source)) {
             versions.set(source, performance.timeOrigin + '-' + ++serial);
@@ -446,7 +462,7 @@
         if (!follow) return 'offer';
         if (!source || source !== avatarSource(content) || version !== revision(source)) return null;
         if (version && known === version) return 'unchanged';
-        if (source.matches(decoration)) return prepareCapture(source, content, path);
+        if (source.matches(decoration)) return prepareCapture(source, content, path, version);
         const image = renderAvatar(source);
         return image ? { image, version } : null;
     }
@@ -472,7 +488,7 @@
     }
 
     globalThis.dotDesktopFocus = {
-        avatar, checkAvatar, validateCapture, endCapture, whenReady, cancelReady: () => finishReady('cancelled'),
+        avatar, checkAvatar, validateCapture, endCapture, forgetAvatar, whenReady, cancelReady: () => finishReady('cancelled'),
         set,
         status: () => enabled ? report + '\n适配：' + (marked.size ? '已应用' : '保留原网页') : '完整网页模式'
     };

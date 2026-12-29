@@ -227,7 +227,12 @@ async (install, css) => {
     assert(!find('[popover]'), 'release surface');
     url.pathname = path;
     sprite.style.transform = 'scale(1.17)';
-    const scaled = await focus.checkAvatar(true);
+    sprite.style.backgroundPosition = '50% 50%';
+    assert(tile.version && await focus.checkAvatar(true, tile.version) === 'unchanged' &&
+        !find('[popover]'), 'sprite animation does not re-snapshot');
+    focus.forgetAvatar();
+    const scaled = await focus.checkAvatar(true, tile.version);
+    assert(scaled?.version !== tile.version, 'manual override invalidates sprite cache');
     assert(scaled?.rect[2] === 52 && scaled.rect[3] === 56, 'normalize sprite animation');
     const cover = document.createElement('div');
     cover.style.cssText = 'position:fixed;inset:0;z-index:999';
@@ -236,6 +241,13 @@ async (install, css) => {
     focus.endCapture(scaled.id);
     assert(!await focus.checkAvatar(true), 'no obscured snapshot');
     cover.remove();
+    avatar.getContext('2d').clearRect(0, 0, 12, 12);
+    sprite.style.backgroundImage = 'url(' + avatar.toDataURL() + ')';
+    const replacement = await focus.checkAvatar(true, scaled.version);
+    assert(replacement?.id && replacement.version !== scaled.version, 'sprite change');
+    sprite.style.backgroundImage = 'none';
+    assert(!focus.validateCapture(replacement.id), 'stale tile rejected');
+    focus.endCapture(replacement.id);
     sprite.style.backgroundSize = 'cover';
     assert(!await focus.checkAvatar(true), 'reject arbitrary decoration');
     sprite.style.backgroundSize = '800% 1100%';

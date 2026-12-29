@@ -1,3 +1,4 @@
+import DotCore
 import WebKit
 
 extension Browser {
@@ -9,12 +10,13 @@ extension Browser {
     /// Both manual preview and opt-in follow use the same isolated script.
     func readAvatar(authorized: Bool, known: String = "") async -> AvatarResult? {
         guard let url = view.url, !loading, failure == nil else { return nil }
-        let value = try? await view.callAsyncJavaScript(
+        let value = await view.avatarValue(
             "return await globalThis.dotDesktopFocus?.checkAvatar(follow, known)",
-            arguments: ["follow": authorized, "known": known], in: nil, in: .defaultClient)
+            arguments: ["follow": authorized, "known": known])
         guard view.url == url, !loading, failure == nil else { return nil }
         if let state = value as? String {
-            return state == "offer" && !authorized ? .offer : .unchanged
+            if state == "offer" && !authorized { return .offer }
+            return state == "unchanged" && authorized ? .unchanged : nil
         }
         guard authorized, let result = value as? [String: Any] else { return nil }
         if let encoded = result["image"] as? String, let data = Data(base64Encoded: encoded) {
@@ -47,12 +49,12 @@ extension Browser {
                 return min(color.redComponent, color.greenComponent, color.blueComponent) < 0.9
             }
         }), let data = bitmap.representation(using: .png, properties: [:]) else { return nil }
-        return .image(data, "")
+        return .image(data, result["version"] as? String ?? "")
     }
 
     private func validSurface(_ id: String) async -> Bool {
-        let valid = try? await view.callAsyncJavaScript("return globalThis.dotDesktopFocus?.validateCapture(id)",
-                                                       arguments: ["id": id], in: nil, in: .defaultClient)
+        let valid = await view.avatarValue("return globalThis.dotDesktopFocus?.validateCapture(id)",
+                                           arguments: ["id": id])
         return valid as? Bool == true
     }
 }

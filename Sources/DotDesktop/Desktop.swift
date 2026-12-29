@@ -97,6 +97,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var followsAvatar = false {
         didSet {
             avatarVersion = ""
+            if !followsAvatar {
+                page.view.evaluateJavaScript("globalThis.dotDesktopFocus?.forgetAvatar()",
+                                             in: nil, in: .defaultClient, completionHandler: nil)
+            }
             if icons.follows != followsAvatar { icons.setFollow(followsAvatar) }
             scheduleAvatarCheck()
         }
