@@ -147,8 +147,57 @@ async (install, css) => {
     const avatar = find('header canvas');
     avatar.getContext('2d').fillRect(0, 0, 32, 32);
     assert(focus.avatar()?.startsWith('iVBOR'), 'avatar preview');
+    let reads = 0;
+    const original = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function(...args) {
+        reads++;
+        return original.apply(this, args);
+    };
+    assert(await focus.checkAvatar(false) === 'offer' && !reads, 'no pixels before consent');
+    const first = await focus.checkAvatar(true);
+    assert(first.image.startsWith('iVBOR'), 'first sync');
+    avatar.getContext('2d').clearRect(0, 0, 16, 16);
+    const changed = await focus.checkAvatar(true);
+    assert(changed.image !== first.image, 'canvas changes');
+    const switching = focus.checkAvatar(true);
+    url.pathname = path.slice(0, -1) + 'b';
+    assert(!await switching, 'discard stale check during account transition');
+    url.pathname = path;
+    chat.insertAdjacentHTML('beforeend', '<div role="dialog">X</div>');
+    assert(!await focus.checkAvatar(true) && !await focus.checkAvatar(false), 'no account picker sync or offer');
+    chat.lastElementChild.remove();
+    chat.insertAdjacentHTML('beforeend', '<textarea></textarea>');
+    assert(!await focus.checkAvatar(true), 'ambiguous editor');
+    chat.lastElementChild.remove();
+    const image = new Image(32, 32);
+    image.src = avatar.toDataURL();
+    await image.decode();
+    avatar.replaceWith(image);
+    const loaded = await focus.checkAvatar(true);
+    const before = reads;
+    assert(loaded.version && loaded.image === changed.image, 'same PNG across sources');
+    assert(await focus.checkAvatar(true, loaded.version) === 'unchanged' && reads === before,
+        'repeated wake skips image read');
+    avatar.getContext('2d').fillRect(0, 0, 32, 32);
+    image.src = avatar.toDataURL();
+    await image.decode();
+    await tick();
+    const updated = await focus.checkAvatar(true, loaded.version);
+    assert(updated.version !== loaded.version && updated.image !== loaded.image, 'image reloaded in place');
+    image.replaceWith(avatar);
+    CanvasRenderingContext2D.prototype.drawImage = original;
+    focus.set(false);
+    chat.style.position = 'relative';
+    chat.style.flex = '1';
+    nav.style.width = '30%';
+    find('header').style.position = 'absolute';
+    assert((await focus.checkAvatar(true))?.image, 'full mode centers on chat, not window');
+    chat.style.position = '';
+    chat.style.flex = '';
+    find('header').style.position = 'fixed';
+    focus.set(true);
     avatar.parentElement.append(avatar.cloneNode());
-    assert(!focus.avatar(), 'ambiguous avatar');
+    assert(!focus.avatar() && !await focus.checkAvatar(true), 'ambiguous avatar');
     avatar.nextElementSibling.remove();
     url.pathname = '/login';
     focus.set(true);
@@ -156,7 +205,42 @@ async (install, css) => {
     url.pathname = path;
     find('header').remove();
     find('article canvas').getContext('2d').fillRect(0, 0, 20, 20);
-    assert(!focus.avatar(), 'no message capture');
+    assert(!focus.avatar() && !await focus.checkAvatar(true), 'no message capture');
+    // Live layout shape, with a synthetic local sprite and a sibling hit target.
+    chat.innerHTML = '<button>Other</button><textarea></textarea>' +
+        '<div id="cluster" style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:90px;height:88px">' +
+        '<div aria-hidden="true" style="pointer-events:none;position:absolute;left:19px;top:2px;width:52px;height:56px;' +
+        'background-size:800% 1100%;background-image:url(' + avatar.toDataURL() + ')"></div>' +
+        '<button style="position:absolute;left:14px;top:0;width:62px;height:82px;background:transparent">' +
+        '<svg style="position:absolute;bottom:0;left:30px" width="16" height="16"></svg></button></div>';
+    await tick();
+    const cluster = find('#cluster'), sprite = cluster.firstElementChild;
+    assert(await focus.checkAvatar(false) === 'offer' && !find('[popover]'), 'sprite needs consent');
+    const tile = await focus.checkAvatar(true);
+    assert(tile?.rect[2] === 52 && tile.rect[3] === 56 && focus.validateCapture(tile.id), 'isolated sprite tile');
+    assert(getComputedStyle(find('[popover]')).backgroundColor === 'rgb(250, 250, 250)', 'opaque background');
+    const bridge = window.webkit?.messageHandlers?.fixtureTile;
+    if (bridge) assert(await bridge.postMessage(tile.rect), 'WebKit sprite snapshot');
+    url.pathname = '/login';
+    assert(!focus.validateCapture(tile.id), 'reject stale capture');
+    focus.endCapture(tile.id);
+    assert(!find('[popover]'), 'release surface');
+    url.pathname = path;
+    sprite.style.transform = 'scale(1.17)';
+    const scaled = await focus.checkAvatar(true);
+    assert(scaled?.rect[2] === 52 && scaled.rect[3] === 56, 'normalize sprite animation');
+    const cover = document.createElement('div');
+    cover.style.cssText = 'position:fixed;inset:0;z-index:999';
+    document.body.append(cover);
+    assert(!focus.validateCapture(scaled.id), 'occlusion');
+    focus.endCapture(scaled.id);
+    assert(!await focus.checkAvatar(true), 'no obscured snapshot');
+    cover.remove();
+    sprite.style.backgroundSize = 'cover';
+    assert(!await focus.checkAvatar(true), 'reject arbitrary decoration');
+    sprite.style.backgroundSize = '800% 1100%';
+    cluster.lastElementChild.remove();
+    assert(!await focus.checkAvatar(true), 'missing hit target');
     focus.set(false);
     assert(!active && !document.adoptedStyleSheets.length, 'release loading styles');
     // An early shell or even an editor at an intermediate URL is not ready.

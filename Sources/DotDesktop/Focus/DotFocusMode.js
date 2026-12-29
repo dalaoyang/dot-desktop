@@ -92,12 +92,13 @@
                 }
             }
         }
-        report += '\n可见编辑器：' + (inputs.length ? '有' : '无') +
+        if (next) report += '\n可见编辑器：' + (inputs.length ? '有' : '无') +
             '　同级导航链接：' + (pair ? '有' : '无') +
             '\n保护规则触发：' + (guarded ? '是' : '否') +
             '　唯一侧栏：' + (candidates.size === 1 ? '是' : '否');
         if (candidates.size !== 1) return;
         const [[rail, content]] = candidates;
+        if (!next) return inputs.length === 1 && visible(content) && visible(inputs[0]) ? content : null;
         if (collapse(next, rail, content)) hideControls(next, content);
     }
 
@@ -284,20 +285,129 @@
         update();
     }
 
-    // Explicit native command only. Never fetch a URL or rasterize the page.
-    function avatar() {
-        if (!compoundPath.test(location.pathname) || document.querySelector(verification)) return null;
-        const exclude = conversation + ', dialog, [role="dialog"], form, aside, nav, [contenteditable], [aria-hidden="true"]';
-        const images = [...document.querySelectorAll('img, canvas')].filter(el => {
-            if (el.closest(exclude) || getComputedStyle(el).visibility !== 'visible') return false;
+    // Require a single conversation branch and no account, approval or login overlay.
+    // The consent probe only inspects structure, never pixels or URL attributes.
+    function avatarContext() {
+        if (!compoundPath.test(location.pathname) || document.readyState !== 'complete' ||
+            document.visibilityState !== 'visible' || !navigator.onLine ||
+            document.querySelector(verification) ||
+            [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="alertdialog"], ' +
+                '[data-testid*="approval"], input[type="email"], iframe[src*="challenges.cloudflare.com"]')].some(visible))
+            return null;
+        return compoundLayout(null);
+    }
+
+    // Match only the known decorative sprite, never inspect the CSS image URL.
+    const decoration = 'div[aria-hidden="true"][style*="background-image" i]';
+    let capture = null;
+    function spriteButton(el, area) {
+        if (getComputedStyle(el).backgroundSize !== '800% 1100%' ||
+            (el.hasChildNodes() && !(capture?.source === el && el.childNodes.length === 1 &&
+                el.firstChild === capture.surface))) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width < 36 || r.width > 84 || r.height < 40 || r.height > 90 ||
+            Math.abs(r.width / r.height - 52 / 56) > 0.12) return null;
+        const cx = r.left + r.width / 2;
+        const hit = document.elementFromPoint(cx, r.top + r.height / 2);
+        const button = hit?.closest('button');
+        if (!button || button.disabled || button.querySelector('img, canvas, video, input, iframe')) return null;
+        const box = button.getBoundingClientRect();
+        const arrows = [...button.querySelectorAll('svg')].filter(visible);
+        if (arrows.length !== 1 || box.width > 160 || box.height > 144 || box.top < 0 ||
+            Math.abs(box.left + box.width / 2 - area.left - area.width / 2) > area.width * 0.06 ||
+            Math.abs(cx - box.left - box.width / 2) > box.width * 0.15) return null;
+        const arrow = arrows[0].getBoundingClientRect();
+        if (arrow.width > 24 || arrow.height > 24 || arrow.top < r.bottom - 5) return null;
+        for (let node = button.parentElement; node; node = node.parentElement) {
+            if (!node.contains(el)) continue;
+            const bounds = node.getBoundingClientRect();
+            if (bounds.height > 144) return null;
+            if (['absolute', 'fixed', 'sticky'].includes(getComputedStyle(node).position) &&
+                bounds.top >= 0 && bounds.bottom <= innerHeight / 3 &&
+                node.querySelectorAll(decoration).length === 1 &&
+                [...node.querySelectorAll('button')].filter(b => {
+                    const rect = b.getBoundingClientRect();
+                    return visible(b) && rect.left <= cx && rect.right >= cx;
+                }).length === 1) return button;
+        }
+        return null;
+    }
+
+    function endCapture(id) {
+        if (!capture || id !== capture.id) return;
+        clearTimeout(capture.timer);
+        capture.surface.remove();
+        capture = null;
+    }
+
+    function validateCapture(id) {
+        const c = capture;
+        if (!c || c.id !== id || c.path !== location.pathname || !c.surface.matches(':popover-open') ||
+            c.surface.hasChildNodes() || c.source !== avatarSource(avatarContext()) ||
+            c.button !== spriteButton(c.source, c.content.getBoundingClientRect())) return false;
+        const s = getComputedStyle(c.surface);
+        const r = c.surface.getBoundingClientRect();
+        if (s.backgroundColor !== 'rgb(250, 250, 250)' || s.opacity !== '1' ||
+            s.visibility !== 'visible' || s.backgroundSize !== '800% 1100%' ||
+            s.backgroundPosition !== '0% 0%' || r.width !== 52 || r.height !== 56 ||
+            innerWidth !== c.rect[4] || innerHeight !== c.rect[5] ||
+            r.x !== c.rect[0] || r.y !== c.rect[1] || visualViewport.scale !== 1) return false;
+        // Hit-test the isolated top layer without changing normal click handling.
+        c.surface.style.setProperty('pointer-events', 'auto', 'important');
+        try {
+            return [1, 26, 51].every(x => [1, 28, 55].every(y =>
+                document.elementFromPoint(r.x + x, r.y + y) === c.surface));
+        } finally { c.surface.style.setProperty('pointer-events', 'none', 'important'); }
+    }
+
+    async function prepareCapture(source, content, path) {
+        if (capture || !HTMLElement.prototype.showPopover) return null;
+        const button = spriteButton(source, content.getBoundingClientRect());
+        if (!button) return null;
+        const id = performance.timeOrigin + ':' + ++serial;
+        const bounds = source.getBoundingClientRect();
+        const x = Math.round(bounds.left + bounds.width / 2 - 26);
+        const y = Math.max(0, Math.round(bounds.top + bounds.height / 2 - 28));
+        const rect = [x, y, 52, 56, innerWidth, innerHeight];
+        // A manual top-layer child inherits only the displayed sprite. Pin the
+        // first tile on an opaque backing so no chat pixels or arrow are included.
+        const surface = document.createElement('div');
+        surface.popover = 'manual';
+        surface.style.cssText = 'all: initial !important; position: fixed !important; ' +
+            'pointer-events: none !important; width: 52px !important; height: 56px !important; ' +
+            'background-color: rgb(250,250,250) !important; background-image: inherit !important; ' +
+            'background-size: inherit !important; background-position: 0% 0% !important; ' +
+            'background-repeat: no-repeat !important; left:' + x + 'px !important; top:' + y + 'px !important';
+        capture = { source, content, button, surface, path, rect, id, timer: setTimeout(() => endCapture(id), 1200) };
+        try {
+            source.append(surface);
+            surface.showPopover();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (validateCapture(id)) return { id, rect };
+        } catch { /* Unsupported or detached surface. */ }
+        endCapture(id);
+        return null;
+    }
+
+    function avatarSource(content) {
+        if (!content) return null;
+        const exclude = conversation + ', dialog, [role="dialog"], [role="menu"], [role="listitem"], ' +
+            'form, aside, nav, [contenteditable], [aria-hidden="true"], [inert], [hidden], [data-testid*="account"]';
+        const area = content.getBoundingClientRect();
+        const images = [...content.querySelectorAll('img, canvas, ' + decoration)].filter(el => {
+            const background = el.matches(decoration);
+            if (!visible(el) || (background ? el.parentElement : el).closest(exclude)) return false;
+            if (background && !spriteButton(el, area)) return false;
             const rect = el.getBoundingClientRect();
-            if (!rect.width || !rect.height || rect.top < 0 || rect.bottom > innerHeight * 0.25 ||
-                Math.abs(rect.left + rect.width / 2 - innerWidth / 2) > innerWidth * 0.10) return false;
+            const center = rect.left + rect.width / 2;
+            if (rect.top < (background ? -5 : 0) || rect.bottom > innerHeight * 0.25 ||
+                Math.abs(center - (area.left + area.width / 2)) > area.width * 0.10) return false;
             let header = false;
-            for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+            for (let node = el; node && node !== document.body; node = node.parentElement) {
                 const style = getComputedStyle(node);
-                if (/auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return false;
-                if (node.matches('header, [role="banner"], ' + dot) ||
+                if (style.opacity === '0' || (/auto|scroll/.test(style.overflowY) &&
+                    node.scrollHeight > node.clientHeight)) return false;
+                if (node.matches('header, [role="banner"], [data-testid="dot-header"], [data-testid="dots-header"]') ||
                     ['fixed', 'sticky', 'absolute'].includes(style.position)) {
                     const bounds = node.getBoundingClientRect();
                     if (bounds.top >= 0 && bounds.bottom <= innerHeight / 3 &&
@@ -308,6 +418,46 @@
         });
         if (images.length !== 1) return null;
         const source = images[0];
+        if (source instanceof HTMLImageElement && (!source.complete || !source.naturalWidth)) return null;
+        return source;
+    }
+
+    // A loaded image can be reused until its next load. A canvas can change in
+    // place, so sample it once per debounced check and compare bytes natively.
+    const versions = new WeakMap();
+    let serial = 0;
+    function revision(source) {
+        if (!(source instanceof HTMLImageElement)) return '';
+        if (!versions.has(source)) {
+            versions.set(source, performance.timeOrigin + '-' + ++serial);
+            source.addEventListener('load', () => versions.delete(source), { once: true });
+        }
+        return versions.get(source);
+    }
+
+    async function checkAvatar(follow, known) {
+        const content = avatarContext();
+        if (!content) return null;
+        const path = location.pathname;
+        const source = follow ? avatarSource(content) : null;
+        const version = revision(source);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (path !== location.pathname || content !== avatarContext()) return null;
+        if (!follow) return 'offer';
+        if (!source || source !== avatarSource(content) || version !== revision(source)) return null;
+        if (version && known === version) return 'unchanged';
+        if (source.matches(decoration)) return prepareCapture(source, content, path);
+        const image = renderAvatar(source);
+        return image ? { image, version } : null;
+    }
+
+    function avatar() {
+        const source = avatarSource(avatarContext());
+        return source && renderAvatar(source);
+    }
+
+    // Never fetch an image URL or rasterize the page.
+    function renderAvatar(source) {
         const width = source.naturalWidth || source.width, height = source.naturalHeight || source.height;
         if (!width || !height) return null;
         const canvas = document.createElement('canvas');
@@ -322,7 +472,7 @@
     }
 
     globalThis.dotDesktopFocus = {
-        avatar, whenReady, cancelReady: () => finishReady('cancelled'),
+        avatar, checkAvatar, validateCapture, endCapture, whenReady, cancelReady: () => finishReady('cancelled'),
         set,
         status: () => enabled ? report + '\n适配：' + (marked.size ? '已应用' : '保留原网页') : '完整网页模式'
     };

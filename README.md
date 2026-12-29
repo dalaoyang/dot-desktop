@@ -56,18 +56,20 @@ Dot Desktop 是独立开发的非官方客户端，与 OpenAI 无隶属关系。
 
 在「设置 → 外观」修改窗口标题，留空恢复默认名称。窗口标题与 Dock 中的应用名称分别设置。
 
-在「显示 → Dock 图标」或「设置 → Dock 图标」中选择图标，核对预览后确认。
+**跟随 Dot 头像**（main 分支新增，已发布的 v0.2.2 不含此开关）默认关闭。首次识别到已加载的 Dot 对话时，应用会询问一次。选择「开启跟随」会立即尝试同步；选择「暂不开启」后不再询问。以后可在「设置 → Dock 图标」或「显示 → Dock 图标」中切换。
 
-- **使用当前 Dot 头像** 仅在你点选时尝试读取对话顶部的头像。跨域限制、动态头像或多个候选图片都可能导致读取失败。
-- **从图片选择** 支持 PNG、JPEG、HEIC、WebP 和 ICNS。切换到其他 Dot 后可重新选择，图标不会自动跟随切换。
+开启后，应用先恢复本机保存的图标，再在启动、唤起或切换对话时检查当前 Dot 的头像。只有图片变化才更新。未登录、断网、账号切换中、候选不唯一或网页限制读取时，继续使用上次的图标，不反复弹窗。关闭跟随后保留当前图标。
+
+- **使用当前 Dot 头像** 手动获取一次，核对预览后确认。
+- **从图片选择** 支持 PNG、JPEG、HEIC、WebP 和 ICNS。
 - **恢复默认** 删除本机保存的自定义图标副本。
 
-自定义图标用于运行中的 Dock，重启后会重新应用。Finder 和退出后固定在 Dock 的图标可能仍显示默认图标。
+手动确认图标或恢复默认会关闭跟随，取消预览不会改变设置。图标只在运行期间应用到 Dock。Finder 和退出后固定在 Dock 的图标可能仍显示默认图标。
 
 ## 隐私与兼容性
 
 - 登录与对话由官方网页处理。应用不会提取 Cookie 或令牌、收集聊天正文、自动发送消息或代为审批。网页本身仍会按服务提供方的规则处理数据。
-- 布局脚本在 WebKit 隔离环境中检查页面结构。头像功能不截取整个窗口，也不另行请求图片地址。确认使用的图标保存在本机 Application Support，偏好保存在 UserDefaults。
+- 布局脚本在 WebKit 隔离环境中检查页面结构。只有在开启跟随或手动选择头像时，应用才尝试读取官方对话页顶部显示的唯一头像。对于已识别的动画背景头像，应用会短暂显示带不透明底色的静态帧，仅用 WebKit 获取该 52 × 56 点区域的快照。不会截取整个窗口、提取背景图地址或绕过跨域保护。遮挡、缩放或页面切换可能使本次同步跳过。Application Support 只保留当前图标，UserDefaults 保存跟随选择，不按账号或对话建立头像历史。
 - 应用与默认浏览器的登录会话相互独立。部分企业 SSO、外部附件或第三方验证可能转到浏览器。上传和下载使用系统文件选择窗口，保存时请选择新文件名。应用未启用 App Sandbox。
 
 ## 常见问题
@@ -87,7 +89,7 @@ Dot Desktop 是独立开发的非官方客户端，与 OpenAI 无隶属关系。
 使用 macOS 26 和 Xcode 26.3。安装路径不同时，请调整 `DEVELOPER_DIR`。项目使用 SwiftUI、AppKit、WKWebView 和 Swift Package Manager，无第三方包依赖。
 
 ```bash
-git clone --branch v0.2.2 --depth 1 https://github.com/dalaoyang/dot-desktop.git
+git clone --branch main --depth 1 https://github.com/dalaoyang/dot-desktop.git
 cd dot-desktop
 export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
 swift test --jobs 2
@@ -101,3 +103,8 @@ shasum -a 256 "dist/Dot Desktop.app.zip"
 [macOS 工作流](.github/workflows/mac.yml) 在 Apple Silicon 上还会启动解压后的应用，检查进程在六秒后仍然运行。若原生运行器排队，可手动运行工作流并选中 `cross_build`，使用 Intel Mac 交叉编译 arm64 包，此时跳过启动检查。不同构建的压缩包校验值可能不同。
 
 Swift 单元测试和离线 WKWebView 测试不需要真实账号。实机验收时还需检查冷启动与重载、登录与会话恢复、草稿与历史滚动、附件、语音、审批交互和头像选择。
+
+### 头像跟随验证
+
+- **CI 自动化范围**。Swift 测试检查首次选择、拒绝、关闭跟随、重启恢复、重复更新和手动覆盖。离线 WKWebView 用模拟页面检查授权前不读取像素、图片与画布变化、模拟动画背景的局部快照、重复唤起、候选冲突、账号切换和消息配图排除。结果以对应提交的 [Actions 记录](https://github.com/dalaoyang/dot-desktop/actions) 为准。
+- **目标 Mac 待验证**。用实际账号确认首次询问只出现一次，检查自动获取与手动预览是否选中正确头像。更换头像后通过 Dock 和全局快捷键唤起，断网重启核对缓存。切换账号或遇到登录验证时确认不误换图标。最后验证关闭、手动覆盖和恢复默认生效，并复查聊天、附件和审批交互。

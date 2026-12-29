@@ -21,9 +21,10 @@ private struct ChatCommands: Commands {
             Toggle("专属对话模式", isOn: $controller.focused)
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             Menu("Dock 图标") {
+                Toggle("跟随 Dot 头像", isOn: $controller.followsAvatar)
                 Button("使用当前 Dot 头像…") { controller.useAvatar() }
                 Button("从图片选择…") { controller.chooseIcon() }
-                Button("恢复默认图标") { controller.resetIcon() }.disabled(controller.icon == nil)
+                Button("恢复默认图标") { controller.resetIcon() }.disabled(controller.icon == nil && !controller.followsAvatar)
             }
             Button("检查专属模式…") { controller.page.inspectFocus() }
         }
@@ -88,10 +89,17 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     @Published var conflict = false
     @Published var icon: NSImage?
-    private var iconURL: URL {
-        URL.applicationSupportDirectory
-            .appending(path: Bundle.main.bundleIdentifier ?? "DotDesktop")
-            .appending(path: "Icon")
+    private let icons = DockIconStore(url: URL.applicationSupportDirectory
+        .appending(path: Bundle.main.bundleIdentifier ?? "DotDesktop")
+        .appending(path: "Icon"))
+    private var avatarVersion = ""
+    private var avatarTask: Task<Void, Never>?
+    @Published var followsAvatar = false {
+        didSet {
+            avatarVersion = ""
+            if icons.follows != followsAvatar { icons.setFollow(followsAvatar) }
+            scheduleAvatarCheck()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -108,7 +116,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         chat.level = pinned ? .floating : .normal
         chat.contentView = NSHostingView(rootView: Chat(page: page))
         window = chat
-        if let saved = NSImage(contentsOf: iconURL) { apply(saved) }
+        if let data = icons.data, let saved = NSImage(data: data) { apply(saved) }
+        if icons.follows { followsAvatar = true }
+        page.avatarContextChanged = { [weak self] in self?.scheduleAvatarCheck() }
         register()
         show()
         page.goHome()
@@ -125,6 +135,57 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         NSApp.activate()
         window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil)
+        scheduleAvatarCheck()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        scheduleAvatarCheck()
+    }
+
+    private func scheduleAvatarCheck() {
+        avatarTask?.cancel()
+        guard icons.shouldAsk || icons.follows, !page.loading,
+              let url = page.view.url, LaunchCover.supports(url), url.path.contains("~") else { return }
+        avatarTask = Task { [weak self] in
+            // Coalesce activation, Dock reopen, hotkey and SPA route callbacks.
+            // The composer and avatar can mount after WebKit finishes navigation.
+            for delay in [400, 800, 1600, 3200, 6400, 12800] {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, self.canCheckAvatar(url) else { return }
+                if self.page.cover.visible { continue }
+                let follow = self.icons.follows
+                let value = await self.page.readAvatar(authorized: follow, known: self.avatarVersion)
+                guard !Task.isCancelled, self.canCheckAvatar(url), follow == self.icons.follows else { return }
+                guard let value else { continue }
+                if case .offer = value { self.offerAvatarFollow(); return }
+                guard follow, case let .image(data, version) = value else { return }
+                if data != self.icons.data {
+                    guard let image = NSImage(data: data), image.isValid,
+                          (try? self.icons.save(data, automatic: true)) == true else { return }
+                    self.apply(image)
+                }
+                self.avatarVersion = version
+                return
+            }
+        }
+    }
+
+    private func canCheckAvatar(_ url: URL) -> Bool {
+        NSApp.isActive && window?.isVisible == true && page.view.url == url &&
+            !page.loading && page.failure == nil && (icons.shouldAsk || icons.follows)
+    }
+
+    private func offerAvatarFollow() {
+        guard icons.shouldAsk, let window, window.isKeyWindow, window.attachedSheet == nil else { return }
+        icons.setFollow(false) // Record the offer before presentation, including dismissal.
+        let alert = NSAlert()
+        alert.messageText = "让 Dock 图标跟随当前 Dot 的头像？"
+        alert.informativeText = "开启后，应用会在启动、唤起或切换对话时检查网页顶部的头像，并在本机保存最近一次同步的图标。可随时在设置中关闭。"
+        alert.addButton(withTitle: "暂不开启")
+        alert.addButton(withTitle: "开启跟随")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertSecondButtonReturn { self?.followsAvatar = true }
+        }
     }
 
     private func register() {
@@ -141,11 +202,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func useAvatar() {
-        page.view.evaluateJavaScript("globalThis.dotDesktopFocus?.avatar()", in: nil,
-                                     in: .defaultClient) { [weak self] result in
+        Task { [weak self] in
             guard let self else { return }
-            if let encoded = try? result.get() as? String,
-               let data = Data(base64Encoded: encoded), let image = NSImage(data: data) {
+            if case let .image(data, _) = await self.page.readAvatar(authorized: true),
+               let image = NSImage(data: data) {
                 self.confirmIcon(image, data: data)
                 return
             }
@@ -181,18 +241,16 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
-            try FileManager.default.createDirectory(at: iconURL.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try data.write(to: iconURL, options: .atomic)
+            try icons.save(data, automatic: false)
+            followsAvatar = false
             apply(image)
         } catch { NSAlert(error: error).runModal() }
     }
 
     func resetIcon() {
         do {
-            if FileManager.default.fileExists(atPath: iconURL.path) {
-                try FileManager.default.removeItem(at: iconURL)
-            }
+            try icons.reset()
+            followsAvatar = false
             apply(nil)
         } catch { NSAlert(error: error).runModal() }
     }

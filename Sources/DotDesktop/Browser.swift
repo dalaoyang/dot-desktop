@@ -64,6 +64,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     private var deadline: Task<Void, Never>?
     @Published var loading = false
     @Published var failure: String?
+    var avatarContextChanged: (() -> Void)?
     private var routeObservation: NSKeyValueObservation?
     private var panels: [ObjectIdentifier: NSWindow] = [:]
 
@@ -75,7 +76,10 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         super.init()
         configure(view)
         routeObservation = view.observe(\.url, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor in self?.syncFocus() }
+            Task { @MainActor in
+                self?.syncFocus()
+                self?.avatarContextChanged?()
+            }
         }
     }
 
@@ -123,6 +127,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     func webView(_ web: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if web === view {
             loading = true
+            avatarContextChanged?()
             failure = nil
             if cover.visible { cover.invalidateDocument() }
         }
@@ -152,6 +157,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
         if web === view {
             loading = false
+            avatarContextChanged?()
             syncFocus()
             // Injection may not have finished at didCommit. This replaces any
             // pending check, without extending the deadline or revealing early.
