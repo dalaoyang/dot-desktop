@@ -6,7 +6,7 @@ var targets: [Target] = [
     .testTarget(name: "DotCoreTests", dependencies: ["DotCore"])
 ]
 #if os(macOS)
-targets.append(.executableTarget(name: "DotDesktop", dependencies: ["DotCore"], resources: [.copy("Focus")]))
+targets.append(.executableTarget(name: "DotDesktop", dependencies: ["DotCore"], resources: [.copy("Focus"), .copy("Spaces")]))
 #endif
 
 let package = Package(

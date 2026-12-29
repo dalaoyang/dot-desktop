@@ -30,6 +30,7 @@ private struct ChatCommands: Commands {
         }
         CommandGroup(replacing: .newItem) {
             Button("显示对话") { controller.show() }.keyboardShortcut("1")
+            Button("工作空间…") { controller.spaces.show() }.keyboardShortcut("2")
             Button("返回 Dot") { controller.page.goHome() }.keyboardShortcut("0")
             Button("重新加载") { controller.page.retry() }.keyboardShortcut("r")
             Button("在默认浏览器打开 Dot") { NSWorkspace.shared.open(home) }
@@ -68,6 +69,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     private var window: NSWindow?
+    lazy var spaces = SpacesWindow()
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SpacesWindow.stopRunningTasks()
+    }
     private let shortcut = Shortcut()
     @Published var name = UserDefaults.standard.string(forKey: "name") ?? "" {
         didSet {

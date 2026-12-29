@@ -15,6 +15,7 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp "$bin/DotDesktop" "$app/Contents/MacOS/"
 cp Resources/Info.plist "$app/Contents/"
 cp -R Sources/DotDesktop/Focus "$app/Contents/Resources/"
+cp -R Sources/DotDesktop/Spaces "$app/Contents/Resources/"
 for key in CFBundleName CFBundleDisplayName; do
     plutil -replace "$key" -string "$name" "$app/Contents/Info.plist"
 done
@@ -34,4 +35,7 @@ codesign --verify --strict "$unpacked"
 test "$(lipo -archs "$unpacked/Contents/MacOS/DotDesktop")" = arm64
 for resource in DotFocusMode.js DotFocusMode.css; do
     cmp "Sources/DotDesktop/Focus/$resource" "$unpacked/Contents/Resources/Focus/$resource"
+done
+for resource in index.html app.js core.js style.css; do
+    cmp "Sources/DotDesktop/Spaces/$resource" "$unpacked/Contents/Resources/Spaces/$resource"
 done
