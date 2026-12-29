@@ -6,23 +6,25 @@ final class SpacesWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     private let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1130, height: 740),
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                  backing: .buffered, defer: false)
-    private let page: WKWebView
+    let page: WKWebView
     private let index: URL?
-    private let store = URL.applicationSupportDirectory
+    private let store: URL
+    private static let defaultStore = URL.applicationSupportDirectory
         .appending(path: Bundle.main.bundleIdentifier ?? "DotDesktop")
         .appending(path: "Spaces/v1.json")
     private static var jobs: [String: Process] = [:]
     private var folders = Set<String>()
     private var documents = Set<String>()
 
-    override init() {
+    init(storageURL: URL? = nil) {
+        store = storageURL ?? Self.defaultStore
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         page = WKWebView(frame: .zero, configuration: config)
         let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
         index = bundle.url(forResource: "index", withExtension: "html", subdirectory: "Spaces")
         super.init()
-        config.userContentController.add(self, name: "spaces")
+        page.configuration.userContentController.add(self, name: "spaces")
         page.navigationDelegate = self
         panel.title = "工作空间"
         panel.isReleasedWhenClosed = false
