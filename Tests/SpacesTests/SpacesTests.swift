@@ -24,14 +24,21 @@ final class SpacesTests: XCTestCase {
                 document.querySelector('.task.review').click();
                 document.querySelector('#actions .primary').click();
                 document.querySelector('#close').click();
-                return count === 4 && document.querySelectorAll('.task.done').length === 2;
+                const done = document.querySelectorAll('.task.done').length;
+                document.querySelector('#inbox').click();
+                const items = document.querySelectorAll('.entry').length;
+                document.querySelector('.entry.done').click();
+                document.querySelector('#actions .primary').click();
+                document.querySelector('#close').click();
+                return count === 4 && done === 2 && items === 3 &&
+                    document.querySelector('#inbox b').textContent === '2';
             })()
             """)
         XCTAssertEqual(result as? Bool, true)
         var persisted = false
         for _ in 0..<100 {
             if let json = try? String(contentsOf: store, encoding: .utf8),
-               json.contains("模拟 · 测试通过") {
+               json.contains("模拟 · 测试通过"), json.contains("accepted") {
                 persisted = true
                 break
             }
@@ -43,9 +50,15 @@ final class SpacesTests: XCTestCase {
         defer { second.page.window?.orderOut(nil) }
         try await waitForLoad(second.page)
         let restored = try await second.page.evaluateJavaScript("""
-            document.querySelector('#mode').textContent.includes('合成示例') &&
-            document.querySelectorAll('.task.done').length === 2 &&
-            document.querySelectorAll('.task.review').length === 0
+            (() => {
+                const restored = !document.querySelector('#queue').hidden &&
+                    document.querySelectorAll('.entry.done').length === 1 &&
+                    document.querySelectorAll('.entry.blocked').length === 1;
+                document.querySelector('nav button').click();
+                return restored && document.querySelector('#mode').textContent.includes('合成示例') &&
+                    document.querySelectorAll('.task.done').length === 2 &&
+                    document.querySelectorAll('.task.review').length === 0;
+            })()
             """)
         XCTAssertEqual(restored as? Bool, true)
     }
