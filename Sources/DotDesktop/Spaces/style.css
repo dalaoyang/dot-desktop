@@ -1,12 +1,12 @@
 :root {
   color-scheme:light dark;
-  --ink:light-dark(#19272a,#eef5f5);
+  --ink:light-dark(#202124,#eef5f5);
   --sub:light-dark(#657577,#a5b6ba);
-  --paper:light-dark(white,#192124);
-  --side:light-dark(#f6f8f8,#131b1d);
+  --paper:light-dark(white,#1c1c1e);
+  --side:light-dark(#f1f2f5,#242426);
   --line:light-dark(#e5eaea,#303d40);
-  --accent:light-dark(#08796b,#58d7ba);
-  --tint:light-dark(#e3f3ef,#183c36);
+  --accent:light-dark(#0066d6,#62afff);
+  --tint:color-mix(in srgb,var(--accent) 13%,var(--paper));
   --hover:light-dark(#eff3f3,#263235);
   font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
   color:var(--ink);
@@ -21,7 +21,7 @@ button,select {cursor:pointer;border-radius:8px;font-size:13px;padding:7px 10px}
 button:hover {background:var(--hover)}
 button:disabled {opacity:.5;cursor:default}
 button:focus-visible,select:focus-visible {outline:2px solid var(--accent)}
-.primary,.primary:hover {background:#087c6e;color:white;font-weight:550}
+.primary,.primary:hover {background:var(--accent);color:white;font-weight:550}
 .primary:hover {filter:brightness(.94)}
 select {border:1px solid var(--line);background:var(--paper);padding:5px 7px;max-width:40%}
 header,footer,.filters,#parts,.row,nav button,#local,#views,#actions {display:flex;align-items:center;gap:8px}
@@ -29,7 +29,7 @@ header,footer {flex:none}
 .grow,main,.scroll,#workspace,#queue {flex:1;min-height:0}
 .scroll,aside,dialog {overflow:auto;scrollbar-width:thin}
 aside,main,#workspace,#queue,#detail {display:flex;flex-direction:column}
-aside {width:clamp(184px,var(--left,18vw),min(300px,24vw));flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 12px}
+aside {width:clamp(184px,var(--left,19vw),min(300px,24vw));flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 12px}
 aside header {font-size:12px;font-weight:600;justify-content:space-between;padding:0 9px;color:var(--sub)}
 aside button {text-align:left;width:100%;padding:10px;margin:2px 0}
 aside header button {width:auto;padding:4px;font-size:18px}
@@ -42,18 +42,18 @@ nav small {flex:none}
 #recent,#sample {color:var(--sub);margin-top:10px}
 #sample {border-top:1px solid var(--line)}
 .cut,#recent button,#detail header strong,h1,.row small,.row b {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-main {padding:23px clamp(16px,2.2vw,38px) 18px;gap:14px}
+main {padding:14px 12px;gap:10px}
 #empty {margin:auto;text-align:center}
 #local {border-bottom:1px solid var(--line);padding-bottom:8px}
 h1,h2,h3 {margin:0;overflow-wrap:anywhere}
-h1 {font-size:23px;letter-spacing:-.6px}
+h1 {font-size:19px;letter-spacing:-.6px}
 h2 {font-size:20px}
 h3 {font-size:14px}
 p,small,#path,time {color:var(--sub);font-size:12px;overflow-wrap:anywhere}
 #path {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #mode {color:var(--accent);flex:none}
-#count,#inbox b {background:#087c6e;color:white;border-radius:16px;padding:0 6px;font-size:12px}
-.filters {margin:14px 0;gap:4px;padding-bottom:10px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none}
+#count,#inbox b {background:var(--accent);color:white;border-radius:16px;padding:0 6px;font-size:12px}
+.filters {margin:9px 0;gap:3px;padding-bottom:8px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none}
 .filters button {color:var(--sub);padding:5px 8px}
 .filters .on {color:var(--accent);font-weight:600;background:var(--tint)}
 #views {gap:1px;background:var(--hover);border-radius:9px;padding:3px}
@@ -62,7 +62,7 @@ p,small,#path,time {color:var(--sub);font-size:12px;overflow-wrap:anywhere}
 .column {background:var(--side);border-radius:12px;padding:8px}
 .group {font-weight:600;padding:6px 2px;margin:4px 0}
 .group small {font-weight:400;margin-left:6px}
-.row {width:100%;text-align:left;padding:13px 10px;border:1px solid transparent;border-bottom-color:var(--line);border-radius:0;gap:11px}
+.row {width:100%;text-align:left;padding:10px 8px;border:1px solid transparent;border-bottom-color:var(--line);border-radius:0;gap:11px}
 .row:hover,.row.selected {border-radius:10px}
 .row.selected {background:color-mix(in srgb,var(--tint) 65%,var(--paper));border-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
 .row b {font-size:14px;font-weight:600}
@@ -82,12 +82,12 @@ time {font-size:11px}
 .active,.pending {--tone:light-dark(#2571bb,#8cbdff)}
 .status {color:var(--tone);background:color-mix(in srgb,var(--tone) 10%,transparent);border-radius:7px;font-size:12px;padding:3px 8px;white-space:nowrap}
 .symbol {font-size:18px;color:var(--tone);flex:none}
-form {border:1px solid color-mix(in srgb,var(--sub) 30%,var(--line));padding:11px 12px;border-radius:15px;box-shadow:0 3px 13px #172b310a}
+form {border:1px solid color-mix(in srgb,var(--sub) 30%,var(--line));padding:11px 12px;border-radius:8px}
 form:focus-within {border-color:var(--accent)}
 textarea {resize:vertical;width:100%;max-height:23vh;display:block}
 form textarea {outline:none;resize:none}
 form button {font-size:12px;padding:6px 9px}
-#detail {width:clamp(330px,var(--rail,32vw),48vw);flex:none;border-left:1px solid var(--line);padding:17px 21px;gap:14px;position:relative}
+#detail {width:clamp(330px,var(--rail,52vw),min(59vw,calc(100vw - clamp(184px,var(--left,19vw),24vw) - 296px)));flex:none;border-left:1px solid var(--line);padding:17px 21px;gap:9px;position:relative}
 #detail header {color:var(--sub);font-size:12px}
 #detail header button {flex:none;padding:5px;font-size:15px}
 #detail #source {font-size:12px}
@@ -104,7 +104,7 @@ body.expanded #drag {display:none}
 .step i {position:absolute;left:0;width:21px;height:21px;text-align:center;background:var(--tint);color:var(--accent);border-radius:50%;font-style:normal}
 .step p {white-space:pre-wrap;margin:4px 0 0;font-size:13px}
 .step time {float:right}
-#actions {padding:13px;border:1px solid var(--line);border-radius:12px;flex-wrap:wrap;font-size:13px}
+#actions {padding:8px 0 0;border-top:1px solid var(--line);flex-wrap:wrap;font-size:13px}
 #actions:empty {display:none}
 #actions strong,pre {width:100%}
 pre {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--side);padding:10px;font-size:12px;margin:0}
@@ -147,7 +147,7 @@ body.expanded #resizeSide,body.collapsed #resizeSide {display:none}
 #patch .plus {color:var(--accent)}
 #patch .minus {color:light-dark(#bd302b,#ff9890)}
 #patch .hunk {color:light-dark(#2761ac,#89bdff)}
-#actions pre {max-height:40vh;overflow:auto;white-space:pre-wrap}
+#actions pre {max-height:19vh;overflow:auto;white-space:pre-wrap}
 nav header {margin:14px 0 5px}
 #decision {font-size:13px;color:var(--sub);margin:-6px 0 12px;overflow-wrap:anywhere}
 #pages {display:flex;background:var(--side);border-radius:8px;padding:3px;margin:14px 0}
@@ -169,3 +169,101 @@ nav header {margin:14px 0 5px}
 .string,#files .plus {color:var(--accent)}
 .comment {color:var(--sub)}
 #files .minus {color:light-dark(#ad3131,#ff9890)}
+
+@supports (color: -apple-system-control-accent) {
+  :root {--accent:-apple-system-control-accent}
+}
+@supports (color: AccentColor) {
+  :root {--accent:AccentColor}
+}
+:root {--sideText:light-dark(#45454a,#dedee3)}
+#routes {padding-bottom:12px}
+#routes button,#preferences,#new {display:flex;align-items:center;gap:9px}
+#routes button,#preferences,nav button {padding:6px 9px}
+#routes b {margin-left:auto;font-size:12px}
+#routes .selected {background:color-mix(in srgb,currentColor 9%,transparent)}
+#routes svg,#preferences svg,#new svg {fill:none;stroke:var(--accent);stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#new svg {stroke:currentColor}
+nav b {background:none!important;color:var(--accent);font-size:14px;height:22px;width:18px;line-height:22px}
+nav button.selected {color:var(--sideText);background:var(--tint)}
+#recent button,#sample {font-size:12px;padding:6px 9px;color:var(--sideText)}
+aside {padding:12px 10px}
+nav {padding-bottom:10px;margin-bottom:14px}
+#workspace header,#queue header,#local,form footer {flex-wrap:wrap;gap:4px}
+#workspace h1 {max-width:100%}
+#edit,#new,#next,#examples,.filters button {padding:4px 6px;font-size:12px}
+#workspace input,#queue input {background:var(--side);border-radius:7px;padding:5px 9px;font-size:13px;width:100%;flex:none}
+#path {flex:none}
+#total,#running,#policy {font-size:11px}
+#views {display:flex}
+.filters select {font-size:12px;padding:3px}
+.group {color:var(--sub);font-size:12px;margin:8px 0 0}
+.row.selected:not(.column .row),#routes .selected {background:var(--accent);color:white;border-color:transparent;border-radius:7px}
+.row.selected:not(.column .row) :is(small,time,.symbol,.status) {color:white;background:none}
+#routes .selected svg {stroke:white}
+.row .status {font-size:11px;padding:0;background:none}
+.row {gap:7px}
+.row .symbol {font-size:15px}
+#detail h2 {margin:5px 0 12px}
+#detail h3 {padding-top:12px;margin-bottom:9px}
+#decision {margin:0 0 10px}
+#pages {position:sticky;top:0;z-index:1;margin:10px 0 14px}
+#actions {max-height:43vh;overflow:auto;gap:4px}
+#actions button {padding:5px 8px}
+#actions pre {border-radius:6px}
+#dock:empty {display:none}
+#reply,#composer {padding:7px 9px}
+#reply textarea,#composer textarea {font-size:13px}
+#reply small {font-size:11px}
+#changes .diffLink,.fileButton,#fileLinks button {font-size:12px;white-space:normal;overflow-wrap:anywhere;color:var(--accent);text-align:left;width:100%;background:transparent;padding:7px 4px;border-bottom:1px solid var(--line);border-radius:0}
+#changes .diffLink:hover,.fileButton:hover,#fileLinks button:hover {background:var(--hover)}
+.fileButton span {float:right}
+.inspector :is(aside,main,#resizeSide,#drag,#expand,#source,#veil) {display:none}
+.inspector #detail,#noSelection {width:100%;background:var(--paper);box-shadow:none}
+#noSelection {padding:16px;text-align:center}
+#noSelection h2 {margin:30vh 0 14px;font-size:16px}
+#dismissPanel {float:right}
+#patch {width:98vw;height:96vh;max-width:98vw;max-height:96vh;padding:0;border-radius:11px}
+#patch[open] {display:flex;flex-direction:column}
+#patch header {padding:9px 13px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#patch h2 {font-size:14px}
+#diffMode {display:flex;background:var(--side);border-radius:7px;padding:2px}
+#diffMode button {font-size:12px;padding:4px 10px}
+#diffMode [aria-pressed=true] {background:var(--paper);box-shadow:0 1px 3px #0002}
+#reviewLayout {display:grid;grid-template-columns:minmax(0,1fr) clamp(240px,25%,340px);min-height:0;flex:1}
+#reviewCanvas,#metadata {overflow:auto}
+#metadata {padding:15px;border-left:1px solid var(--line);background:var(--side)}
+#metadata strong {overflow-wrap:anywhere}
+#reviewDock {margin-top:10px}
+#reviewDock #actions {max-height:none}
+#reviewDock #actions pre {max-height:27vh;white-space:pre-wrap;background:var(--paper)}
+#patch #original {max-height:none;background:var(--paper)}
+#diffRows summary {position:sticky;top:0;cursor:pointer;background:var(--side);padding:9px 14px;font-weight:600;font-size:13px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.codeGrid {font:12px/1.7 ui-monospace,Menlo,monospace;display:grid;grid-template-columns:100%}
+.codeGrid.split {grid-template-columns:50% 50%}
+.codeGrid>div {display:flex;border-right:1px solid var(--line)}
+.codeGrid i {width:4ch;margin-right:1ch;padding-right:1ch;text-align:right;border-right:1px solid var(--line);font-style:normal;color:var(--sub);flex:none;user-select:none}
+.codeGrid code {white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.codeGrid .meta {grid-column:1/-1;color:var(--sub);background:var(--hover)}
+.codeGrid .plus {background:light-dark(#e2f7e8,#143424)}
+#patch .plus {color:light-dark(#17642d,#86e4a2)}
+.codeGrid .minus {background:light-dark(#ffebeb,#451f28)}
+.codeGrid .blank {background:var(--side)}
+@media(max-width:1070px) and (min-width:796px) {
+  #detail {width:var(--rail,56vw);max-width:calc(100vw - 295px)}
+}
+@media(max-width:795px) {
+  #reviewLayout {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) auto}
+  #metadata {max-height:34vh;border-top:1px solid var(--line);padding:8px}
+  #metadata p {margin:3px 0}
+  #fileLinks {display:flex;overflow:auto}
+  #fileLinks button {flex:none;width:auto;max-width:60%}
+  #patch h2 {min-width:90px}
+  #patch header {padding:5px}
+  #diffMode button {padding:3px 6px}
+  .codeGrid {font-size:11px}
+}
+#reviewDock .inspectPatch {display:none}
+.replyBody {overflow-wrap:anywhere}
+#report h4 {font-weight:500}
+#report .replyBody p {color:var(--ink);font-size:13px}

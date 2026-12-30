@@ -80,6 +80,8 @@ final class Workspace: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 if let action = pending { pending = nil; navigate(action) }
             case "badge":
                 if let count = Int(value), count >= 0 { badgeChanged?(count) }
+            case "route" where ["dot", "settings", "dismissInspector", "wideReview", "restoreInspector"].contains(value):
+                routeChanged?(value)
             case "route" where value == "spaces" || value == "inbox":
                 route = value
                 routeChanged?(value)

@@ -150,10 +150,13 @@ function changePage(t) {
     function snapshot(r,open) {
         const text=r?.diff ?? r?.files.join("\n\n");
         if(!text) return el(root,"p","暂无变更证据");
-        const d=disclosure(root,time(r.at)+(r.diff!=null?" · 汇总 Diff":" · 已完成文件操作"),"",open);
-        const code=d.querySelector("pre");
-        for(const line of text.split("\n"))
-            el(code,"span",line+"\n",line.startsWith("+")?"plus":line.startsWith("-")?"minus":"");
+        const title=(r===round?"本轮":"历史")+" · "+time(r.at);
+        el(root,"h4",title+(r.diff!=null?" · 汇总 Diff":" · 已完成文件操作"));
+        splitPatch(text).forEach((file,i)=>{
+            const b=button(root,file.name,()=>openReview(title,text,r,null,i),"fileButton");
+            el(b,"span"," +"+file.plus+" −"+file.minus);
+        });
+        disclosure(root,"原始记录",text,open && text.length<200);
     }
     snapshot(round,true);
     el(root,"h3","历史变更");
@@ -168,6 +171,17 @@ function report(t) {
     el(root,"h3","本轮验收 · "+(t.handled==="accepted"?"用户已确认":"用户未验收"));
     el(root,"p",t.state==="done"?"执行结束，不代表测试通过。":"执行状态 · "+states[t.state]);
     const commands=round?.commands || [];
+    const lastPrompt=t.log.findLastIndex(line=>line.startsWith("你 · "));
+    const reply=t.log.slice(lastPrompt+1).findLast(line=>line.startsWith("Codex · "));
+    if(reply) {
+        el(root,"h3","Codex 回复");
+        markdown(el(root,"div","","replyBody"),reply.slice(8));
+    }
+    if(round && (round.diff ?? round.files.length)) {
+        const text=round.diff ?? round.files.join("\n\n");
+        el(root,"h3","变更文件");
+        splitPatch(text).forEach((file,i)=>button(root,file.name,()=>openReview("本轮",text,round,null,i),"fileButton"));
+    }
     el(root,"h3","验证项目与证据");
     el(root,"small","依据 App Server 命令结束事件。展开核对原命令及其用途。");
     let unknown=0;

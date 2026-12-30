@@ -79,26 +79,29 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var window: NSWindow?
     lazy var spaces = Workspace()
     @Published var section = SectionID.dot
+    @Published var inspector = false
+    @Published var wideReview = false
+    @Published var settingsRequest = 0
     @Published var pendingCount = 0
     @Published var dark = false
 
-    func toggleTheme() {
-        dark.toggle()
-        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        UserDefaults.standard.set(dark, forKey: "workspaceDark")
+    func setAppearance(_ choice: Bool?) {
+        UserDefaults.standard.set(choice, forKey: "workspaceDark")
+        NSApp.appearance = choice.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
+        dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    func toggleInspector() {
+        wideReview = false
+        inspector.toggle()
+        spaces.navigate(inspector ? "inspector" : "dismissInspector")
+        window?.makeFirstResponder(inspector ? spaces.page : page.view)
     }
 
     func open(_ target: SectionID) {
+        if inspector { toggleInspector() }
         section = target
-        if target != .dot {
-            if let window, window.frame.width < 930, !window.styleMask.contains(.fullScreen) {
-                let screen = window.screen?.visibleFrame ?? window.frame
-                let width = min(1220, screen.width)
-                let x = min(max(screen.minX, window.frame.midX - width/2), screen.maxX - width)
-                window.setFrame(NSRect(x: x, y: window.frame.minY, width: width, height: window.frame.height), display: true)
-            }
-            spaces.navigate(target.rawValue)
-        }
+        if target != .dot { spaces.navigate(target.rawValue) }
         NSApp.activate()
         window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -161,8 +164,19 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
         spaces.badgeChanged = { [weak self] count in self?.pendingCount = count }
         spaces.routeChanged = { [weak self] route in
-            guard let self, self.section != .dot, let target = SectionID(rawValue: route) else { return }
-            self.section = target
+            guard let self else { return }
+            switch route {
+            case "settings": self.settingsRequest += 1
+            case "wideReview": self.wideReview = self.inspector
+            case "restoreInspector": self.wideReview = false
+            case "dismissInspector": if self.inspector { self.toggleInspector() }
+            case "dot": self.open(.dot)
+            default:
+                if let target = SectionID(rawValue: route) {
+                    if self.inspector { self.toggleInspector() }
+                    self.section = target
+                }
+            }
         }
         let chat = ChatWindow(contentRect: NSRect(x: 0, y: 0, width: 1210, height: 800),
                             styleMask: [.titled, .closable, .miniaturizable, .resizable],

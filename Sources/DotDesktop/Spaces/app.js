@@ -31,6 +31,8 @@ const states = {review:"等待审批",done:"待验收",blocked:"已阻塞",activ
 const symbols = {review:"◇",done:"◎",blocked:"ⓘ",active:"◷",pending:"◌",accepted:"✓",acknowledged:"○"};
 const folded = new Set();
 const compact = matchMedia("(max-width:1070px)");
+const selections=new Map();
+const selectionKey=()=>db.inbox?(demoQueue?"sampleInbox":"realInbox"):"project/"+space?.id;
 let demoQueue=false;
 let owner, visible = [], tab="tasks", lastCount, note, storageTimer;
 const stage = t => t.handled || t.state;
@@ -57,12 +59,18 @@ $("#composer textarea").oninput = e=>draft(e.target,space);
 $("#reply textarea").oninput = e=>draft(e.target,current);
 
 function clearDetail() {
+    if($("#patch").open) $("#patch").close();
+    if(db) selections.delete(selectionKey());
     current=owner=null;
     document.body.classList.remove("expanded");
     $("#detail").hidden=true;
 }
-function select(s,showInbox=false) {
-    clearDetail();
+function select(s,showInbox=false,demo=false) {
+    if(current) selections.set(selectionKey(),{current,owner,page:$("#pages [aria-pressed=true]").dataset.page,scroll:$("#history").scrollTop});
+    current=owner=null;
+    $("#detail").hidden=true;
+    document.body.classList.remove("expanded");
+    demoQueue=demo;
     document.body.classList.remove("drawer");
     folded.clear();
     if (db && db.inbox && !showInbox) post("route","spaces");
@@ -71,14 +79,23 @@ function select(s,showInbox=false) {
     db.selected=s?.id;
     layout=s?.layout==="board" && s.parts.includes("board") ? "board" : s?.parts.includes("list") ? "list":"board";
     tab="tasks";
-    $("#filter").value="";
+    $("#projectSearch").value=$("#queueSearch").value=$("#filter").value="";
     $("#composer textarea").value=s?.draft || "";
     save();
-    render();
+    const prior=selections.get(selectionKey());
+    if(prior && db.spaces.includes(prior.owner) && prior.owner.tasks.includes(prior.current) &&
+        (!db.inbox || inbox(db,demoQueue).rows.some(x=>x.task===prior.current))) {
+        inspect(prior.current,prior.owner,prior.page);
+        $("#history").scrollTop=prior.scroll;
+    } else if(!compact.matches && !demo && (db.inbox || (s && !s.demo && layout==="list"))) {
+        const first=db.inbox?inbox(db).rows[0]:{task:sorted(s.tasks)[0],owner:s};
+        if(first?.task) inspect(first.task,first.owner);
+        else render();
+    } else render();
 }
-function inspect(t,s=space) {
+function inspect(t,s=space,page) {
     if (t!==current) {
-        showPage("progress");
+        showPage(page || (t.state==="done" && !t.handled && !s.demo?"report":"progress"));
         $("#reply textarea").value=t.draft || "";
         $("#history").scrollTop=0;
     }
@@ -93,9 +110,8 @@ function openTask(t,s) {
     $(".row.selected")?.scrollIntoView({block:"nearest"});
 }
 function showInbox(demo=false) {
-    demoQueue=demo;
     $("#scope").value=$("#status").value=$("#period").value="";
-    select(space,true);
+    select(space,true,demo);
 }
 function sidebar() {
     document.body.classList.remove("expanded");
@@ -111,7 +127,18 @@ $("#theme").onclick=()=>{
     document.documentElement.className=document.documentElement.className==="dark"?"light":"dark";
 };
 $("#local").hidden=!!native;
-$("#close").onclick=()=>{clearDetail();render()};
+$("#close").onclick=()=>{
+    if(document.body.classList.contains("inspector")) return post("route","dismissInspector");
+    clearDetail();render();
+};
+$("#dismissPanel").onclick=()=>post("route","dismissInspector");
+$("#chooseTask").onclick=()=>{select(space);post("route","spaces")};
+$("#toDot").onclick=()=>post("route","dot");
+$("#toInbox").onclick=()=>{showInbox();post("route","inbox")};
+$("#toSpaces").onclick=()=>{select(space);post("route","spaces")};
+$("#preferences").onclick=()=>native?post("route","settings"):$("#theme").click();
+$("#toDot").hidden=!native;
+$("#preferences").title=native?"打开设置":"切换外观";
 $("#expand").onclick=()=>document.body.classList.toggle("expanded");
 $("#source").onclick=()=>openTask(current,owner);
 function next() {
@@ -126,7 +153,7 @@ function splitter(selector,field,css,side) {
     const handle=$(selector);
     function resize(value) {
         db[field]=Math.round(side ? Math.max(184,Math.min(value,300)) :
-            Math.max(330,Math.min(value,innerWidth*.48)));
+            Math.max(330,Math.min(value,innerWidth*.59)));
         document.body.style.setProperty(css,db[field]+"px");
     }
     handle.onpointerdown=e=>handle.setPointerCapture(e.pointerId);
@@ -149,6 +176,9 @@ function renderNav(rowsPending) {
         $("#inbox b").textContent=lastCount;
         post("badge",String(lastCount));
     }
+    $("#toInbox b").textContent=lastCount || "";
+    $("#toInbox").classList.toggle("selected",db.inbox);
+    $("#toSpaces").classList.toggle("selected",!db.inbox);
     $("#inbox").classList.toggle("selected",db.inbox);
     $("#home").classList.toggle("selected",!db.inbox);
     $("nav").replaceChildren();
@@ -183,22 +213,32 @@ function row(root,s,t) {
     caption.append(reason(t)||"");
     const end=el(b,"span","","end");
     el(end,"span",states[key],"status");
-    el(end,"time",time(t.updated));
+    el(end,"time",t.updated?new Date(t.updated).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"}):"").title=time(t.updated);
 }
 function groups(root,pairs) {
     const board=!db.inbox && layout==="board";
     root.classList.toggle("board",board);
-    const sections=db.inbox ? [["review"],["done"],["blocked"]] :
-        board ? [["active","pending"],["review"],["done"],["blocked","acknowledged"],["accepted"]] :
-        [["review","done","blocked"],["active","pending"],["acknowledged"],["accepted"]];
+    const buckets=new Map();
+    if(board) {
+        for(const keys of [["active","pending"],["review"],["done"],["blocked","acknowledged"],["accepted"]])
+            buckets.set(states[keys[0]],pairs.filter(x=>keys.includes(stage(x.t))));
+    } else {
+        const day=date=>date.toLocaleDateString("zh-CN");
+        const now=new Date(),today=day(now);
+        now.setDate(now.getDate()-1);
+        for(const item of pairs) {
+            const date=item.t.updated?day(new Date(item.t.updated)):"时间未知";
+            const title=date===today?"今天":date===day(now)?"昨天":date;
+            if(!buckets.has(title)) buckets.set(title,[]);
+            buckets.get(title).push(item);
+        }
+    }
     visible=[];
-    for(const keys of sections) {
-        const list=pairs.filter(x=>keys.includes(stage(x.t)));
+    for(const [title,list] of buckets) {
         if(!list.length) continue;
         visible.push(...list);
         const section=el(root,"section","",board?"column":"");
-        const key=keys.join("-");
-        const title=keys.length===3?"需要你处理":keys[0]==="acknowledged"?"已知悉的阻塞":states[keys[0]];
+        const key=title;
         const fold=button(section,(folded.has(key)?"›  ":"⌄  ")+title,()=>{
             if(folded.has(key)) folded.delete(key); else folded.add(key);
             render();
@@ -208,6 +248,11 @@ function groups(root,pairs) {
     }
     if(!visible.length) el(root,"p",pairs.length?"没有匹配的任务":db.inbox && !lastCount?"全部处理完了":"暂无符合条件的任务");
 }
+function matchesSearch(t,input) {
+    const q=$(input).value.trim().toLowerCase();
+    return !q || [t.title,...t.log].some(line=>line.toLowerCase().includes(q));
+}
+$("#queueSearch").oninput=$("#projectSearch").oninput=()=>render(false);
 function renderInbox(pending,active) {
     $("#examples").hidden=!db.spaces.some(s=>s.demo);
     $("#examples").textContent=demoQueue?"返回工作队列":"示例队列";
@@ -220,7 +265,7 @@ function renderInbox(pending,active) {
     if(db.spaces.some(s=>s.id===previous && !!s.demo===demoQueue)) scope.value=previous;
     const status=$("#status").value, days=Number($("#period").value);
     const matches=pending.filter(({owner:s,task:t})=>
-        (!scope.value || scope.value===s.id) && (!status || status===t.state) &&
+        matchesSearch(t,"#queueSearch") && (!scope.value || scope.value===s.id) && (!status || status===t.state) &&
         (!days || t.updated>=Date.now()-days*86400000));
     $("#total").textContent=matches.length+" 项";
     $("#items").replaceChildren();
@@ -251,8 +296,9 @@ function renderSpace() {
     const area=$("#tasks");
     area.replaceChildren();
     area.classList.remove("board");
+    $("#projectSearch").hidden=tab==="docs";
     if(tab==="docs") return documentsView(area,false);
-    const tasks=sorted(space.tasks);
+    const tasks=sorted(space.tasks).filter(t=>matchesSearch(t,"#projectSearch"));
     if(tab==="activity") {
         for(const t of tasks) row(area,space,t);
         if(!tasks.length) el(area,"p","暂无活动");
@@ -272,9 +318,13 @@ function render(refreshDetail=true) {
         renderInbox(queue.rows,queue.active);
     }
     else if(space) renderSpace();
+    $("#noSelection").hidden=!!current || !document.body.classList.contains("inspector");
     if(current && refreshDetail) detail();
 }
-$("#new").onclick=()=>$("#composer textarea").focus();
+$("#new").onclick=()=>{
+    if(innerWidth<=795) clearDetail();
+    $("#composer textarea").focus();
+};
 function example() {
     const s = {id:uid(),name:"HERA 研发",cwd:"",demo:true,parts:Object.keys(widgets),docs:[],tasks:[]};
     for (const [state,title,info] of [
@@ -459,6 +509,7 @@ function liveProgress(run) {
     }
 }
 function renderChanges(t) {
+    if($("#patch").open && !reviewIsCurrent()) $("#patch").close();
     if(!$("#files").hidden) changePage(t);
     const root=$("#changes");
     root.replaceChildren();
@@ -473,34 +524,25 @@ function renderChanges(t) {
             if(currentRound) el(root,"p",title+" · 尚无服务端 Diff，请在项目中核对实际文件。");
             continue;
         }
-        const b=button(root,title+" · 查看变更 →",()=>{
-            $("#patch h2").textContent=title;
-            $("#patch p").textContent=(round.diff!=null?"App Server 汇总 Diff":"已完成文件操作的补丁，按事件顺序显示")+
-                "。仅含服务端报告的变更，可能不包含命令直接写入或后续外部修改。";
-            const code=$("#patch pre");
-            code.replaceChildren();
-            for(const line of text.split("\n")) {
-                const style=line.startsWith("+")?"plus":line.startsWith("-")?"minus":line.startsWith("@@")?"hunk":"";
-                el(code,"span",line+"\n",style);
-            }
-            $("#patch").showModal();
-            code.scrollTop=0;
-        },"diffLink");
+        const b=button(root,title+" · 查看变更 →",()=>openReview(title,text,round),"diffLink");
         b.title="查看此轮最新变更快照";
     }
 }
 
 function detail() {
     const t=current;
+    if($("#patch").open && !reviewIsCurrent()) $("#patch").close();
     $("#detail").hidden=false;
     $("#source").hidden=!db.inbox;
-    $("#detail header strong").textContent=label(owner)+"  ›  任务详情";
+    $("#detail header strong").textContent=label(owner)+"  ›  "+(owner.demo?"本地模拟":"任务详情");
     $("#detail h2").textContent=displayTitle(t);
     $("#state").replaceChildren();
     el($("#state"),"span",states[stage(t)],"status "+stage(t));
     $("#detail h3 small").textContent=owner.demo?"模拟记录":"本地记录";
     timeline(t);
     if(!$("#report").hidden) report(t);
+    else $("#report").replaceChildren();
+    if($("#files").hidden) $("#files").replaceChildren();
     $("#decision").textContent=decision(t);
     const actions=$("#actions");
     actions.replaceChildren();
@@ -527,22 +569,30 @@ function detail() {
     }
     if(t.state==="done" || t.state==="blocked") {
         if(!t.handled) button(actions,t.state==="done"?"确认验收":"已知悉",()=>{
+            if($("#patch").open) $("#patch").close();
             t.handled=t.state==="done"?"accepted":"acknowledged";
             t.log.push(t.state==="done"?"用户确认验收":"已知悉，仍处于阻塞状态");
             update(t,true);
         },"primary");
-        button(actions,t.state==="blocked"?"补充信息":"继续讨论",()=>$("#reply textarea").focus());
+        function focusReply() {
+            if($("#patch").open) $("#patch").close();
+            $("#reply textarea").focus();
+        }
+        button(actions,t.state==="blocked"?"补充信息":"继续讨论",focusReply);
         button(actions,"要求修改",()=>{
             const input=$("#reply textarea");
             if(!input.value.startsWith("请修改：")) input.value="请修改："+input.value;
             draft(input,t);
-            input.focus();
+            focusReply();
         });
     }
     if(run) button(actions,"断开连接",()=>{finish(t,"blocked","已断开，执行结果未知");update(t)});
     if(owner.demo && t.state==="active")
         button(actions,"模拟执行完成",()=>{finish(t,"done","模拟 · 已生成示例结果");update(t)});
     if(db.inbox && visible.some(x=>x.t!==t)) button(actions,"下一条 ›",next);
+    const proposal=t.requests?.[0];
+    if(proposal?.fileId) button(actions,"审查补丁",()=>openReview("待批提案",proposal.text,null,proposal),"inspectPatch");
+    if($("#patch").open) syncReviewActions();
 }
 function update(t,advance=false) {
     const index=visible.findIndex(x=>x.t===t);
@@ -554,6 +604,10 @@ function update(t,advance=false) {
     if(!t.requests && runs.has(t.id)) {
         post("stop","",runs.get(t.id).key);
         runs.delete(t.id);
+    }
+    if(current===t && t.state==="done" && !t.handled && !owner.demo && !$("#progress").hidden) {
+        showPage("report");
+        $("#history").scrollTop=0;
     }
     save();render(current===t || db.inbox);
     if(db.inbox && advance && current===t && !visible.some(x=>x.t===t)) {
@@ -567,6 +621,7 @@ function start(s,existing,prompt) {
     const t=existing || {id:uid(),title:shortTitle(prompt),log:[],times:[]};
     if(runs.has(t.id)) return;
     s.tasks=[t,...s.tasks.filter(x=>x!==t)];
+    if(existing) showPage("progress");
     delete t.handled;
     if(s.demo) {
         t.state="review";
@@ -616,7 +671,16 @@ document.onkeydown=e=>{
 };
 function navigate(action) {
     $("dialog[open]")?.close();
-    if(action==="inbox") showInbox();
+    if(action==="inspector") {
+        document.body.classList.remove("drawer","expanded");
+        document.body.classList.add("inspector");
+        if(!current && space && !space.demo && !db.inbox && space.tasks.length) inspect(sorted(space.tasks)[0]);
+        else render();
+        return;
+    }
+    document.body.classList.remove("inspector");
+    $("#noSelection").hidden=true;
+    if(action==="inbox" && (!db.inbox || demoQueue)) showInbox();
     if(action==="spaces" && db.inbox) select(space);
     if(action==="sidebar") sidebar();
     if(action==="search") $("#search").click();
@@ -659,7 +723,7 @@ window.receive = (kind,value,key)=>{
             update(t);
         } else if(method==="turn/diff/updated") {
             save();
-            if(current===t) renderChanges(t);
+            if(current===t) {renderChanges(t);if(!$("#report").hidden) report(t)}
         } else if(current===t && !run.frame &&
             (method==="item/agentMessage/delta" || method==="turn/plan/updated")) {
             run.frame=requestAnimationFrame(()=>{
@@ -676,3 +740,22 @@ window.receive = (kind,value,key)=>{
 $("aside").inert = $("main").inert = true;
 if (native) post("load");
 else window.receive("load",localStorage.getItem("spaces-v1"));
+
+// Fixed local line icons only. Model text never supplies SVG or attributes.
+for(const [id,path] of Object.entries({
+    toDot:"M20 11a8 8 0 0 1-8 8H9l-5 3 1-6a8 8 0 1 1 15-5Z",
+    toSpaces:"M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z",
+    toInbox:"M3 13 6 5h12l3 8v6H3z M3 13h5l2 3h4l2-3h5",
+    preferences:"M3 7h6m4 0h8M3 17h10m4 0h4M9 4v6m8 4v6",
+    new:"M13 4H4v16h16v-9 M9 15l1-4 9-9 3 3-9 9z"
+})) {
+    const ns="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(ns,"svg"), shape=document.createElementNS(ns,"path");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("width","16");
+    svg.setAttribute("height","16");
+    svg.setAttribute("aria-hidden","true");
+    shape.setAttribute("d",path);
+    svg.append(shape);
+    $("#"+id).prepend(svg);
+}

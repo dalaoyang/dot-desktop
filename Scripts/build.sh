@@ -36,6 +36,6 @@ test "$(lipo -archs "$unpacked/Contents/MacOS/DotDesktop")" = arm64
 for resource in DotFocusMode.js DotFocusMode.css; do
     cmp "Sources/DotDesktop/Focus/$resource" "$unpacked/Contents/Resources/Focus/$resource"
 done
-for resource in index.html app.js core.js review.js style.css; do
+for resource in index.html app.js core.js review.js diff.js style.css; do
     cmp "Sources/DotDesktop/Spaces/$resource" "$unpacked/Contents/Resources/Spaces/$resource"
 done
