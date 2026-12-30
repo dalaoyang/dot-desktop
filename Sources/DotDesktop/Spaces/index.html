@@ -6,11 +6,17 @@
 <link rel="stylesheet" href="style.css">
 <body>
 <aside>
+  <div id="routes">
+    <button id="toDot">Dot</button>
+    <button id="toSpaces">Spaces</button>
+    <button id="toInbox">Inbox <b></b></button>
+  </div>
   <header>工作空间 <button id="add" title="新建空间" aria-label="新建空间">＋</button></header>
   <nav></nav>
   <header>最近任务</header><div id="recent"></div>
   <div class="grow"></div>
   <button id="sample">＋ 体验 HERA 示例</button>
+  <button id="preferences">设置…</button>
 </aside>
 <div id="resizeSide" tabindex="0" role="separator" aria-label="调整工作空间导航宽度"></div>
 <button id="veil" aria-label="收起空间导航"></button>
@@ -33,15 +39,17 @@
       <select id="period" aria-label="按时间筛选"><option value="">全部时间</option><option value="1">最近 24 小时</option><option value="7">最近 7 天</option></select>
       <span class="grow"></span><small id="total"></small>
     </div>
+    <input id="queueSearch" type="search" placeholder="搜索收件箱" aria-label="搜索收件箱">
     <div class="scroll" id="items"></div>
   </section>
   <section id="workspace" hidden>
-    <header><h1></h1><small id="mode"></small><span class="grow"></span><button id="edit">管理空间</button><button id="new" class="primary">＋ 新任务</button></header>
+    <header><h1></h1><small id="mode"></small><span class="grow"></span><button id="edit">管理空间</button><button id="new" class="primary">新任务</button></header>
     <div id="path"></div>
     <div class="filters">
       <button id="tasksTab">任务</button><button id="docsTab">文档</button><button id="activityTab">活动</button>
       <span class="grow"></span><select id="filter" aria-label="筛选任务"></select><div id="views"></div>
     </div>
+    <input id="projectSearch" type="search" placeholder="搜索任务" aria-label="搜索当前项目">
     <div id="tasks" class="scroll"></div>
   </section>
   <form id="composer" hidden>
@@ -49,13 +57,14 @@
     <footer><button type="button" id="reference">引用文档</button><small id="policy"></small><span class="grow"></span><button class="primary">发起任务 ↑</button></footer>
   </form>
 </main>
+<section id="noSelection" hidden><button id="dismissPanel">关闭</button><h2>尚未选择任务</h2><button id="chooseTask">查看工作空间</button></section>
 <section id="detail" hidden>
   <div id="drag" role="separator" aria-label="调整任务详情宽度" tabindex="0"></div>
   <header><strong></strong><span class="grow"></span><button id="source">原任务</button><button id="expand" title="展开或还原">⤢</button><button id="close" aria-label="关闭详情">×</button></header>
   <div class="scroll" id="history">
     <div id="state"></div><h2></h2>
     <div id="decision"></div>
-    <div id="actions"></div>
+
     <div id="pages">
       <button data-page="progress">关键进展</button>
       <button data-page="files">代码变更</button>
@@ -64,17 +73,23 @@
     <section id="progress">
     <h3>执行时间线 <small></small></h3><article></article>
     <div id="live" aria-live="polite"></div>
-    <div id="changes"></div>
     </section>
     <section id="files" hidden></section>
     <section id="report" hidden></section>
+    <div id="changes"></div>
   </div>
+  <div id="dock"><div id="actions"></div></div>
   <form id="reply"><textarea rows="2" required maxlength="12000" aria-label="回复" placeholder="继续讨论，或提出修改意见…"></textarea>
     <footer><small></small><span class="grow"></span><button class="primary">发送 ↑</button></footer></form>
 </section>
 <dialog id="patch">
-  <header><h2></h2><span class="grow"></span><button class="dismiss">关闭</button></header>
-  <p></p><pre tabindex="0"></pre>
+  <header><button class="dismiss">‹ 返回</button><h2 class="grow cut"></h2>
+    <div id="diffMode"><button data-format="unified">统一</button><button data-format="split">左右</button><button data-format="raw">原文</button></div>
+  </header>
+  <div id="reviewLayout">
+    <div id="reviewCanvas"><pre id="original" tabindex="0" hidden></pre><div id="diffRows"></div></div>
+    <section id="metadata"><strong></strong><p></p><div id="fileLinks"></div><div id="reviewDock"></div></section>
+  </div>
 </dialog>
 <dialog id="find">
   <header><h2>搜索工作空间与任务</h2><span class="grow"></span><button class="dismiss">关闭</button></header>
@@ -109,5 +124,6 @@
 </dialog>
 <script src="core.js"></script>
 <script src="review.js"></script>
+<script src="diff.js"></script>
 <script src="app.js"></script>
 </body></html>

@@ -26,6 +26,8 @@ final class SpacesTests: XCTestCase {
             (() => {
                 document.querySelector('#demo').click();
                 document.querySelector('#views button:last-child').click();
+                const patch = splitPatch("diff --git a/a b/a\\n@@ -2 +2 @@\\n-old\\n+new");
+                if (patch.length !== 1 || patch[0].plus !== 1 || patch[0].lines.at(-1).right !== 2) return false;
                 const count = document.querySelectorAll('.column').length;
                 document.querySelector('.task.review').click();
                 document.querySelector('#actions .primary').click();
